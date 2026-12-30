@@ -1,4 +1,4 @@
-# Entity-Relationship Diagram (ERD) — Grand Aurora Hotel Management System
+# Entity-Relationship Diagram (ERD) — BFhotel Management System (16 Tables)
 
 ```mermaid
 erDiagram
@@ -8,10 +8,12 @@ erDiagram
     USERS ||--o{ PAYMENTS : "received_by"
     USERS ||--o{ MAINTENANCE_TICKETS : "reported_by"
     USERS ||--o{ HOUSEKEEPING_LOGS : "staff_id"
+    USERS ||--o{ STOCK_MOVEMENTS : "created_by"
     USERS ||--o{ AUDIT_LOGS : "actor_user_id"
 
     ROOM_TYPES ||--o{ ROOMS : "categorizes"
     ROOM_TYPES ||--o{ RESERVATIONS : "requested_type"
+    ROOM_TYPES ||--o{ SEASONAL_RATES : "dynamic_pricing"
 
     ROOMS ||--o{ RESERVATIONS : "assigned_room"
     ROOMS ||--o{ MAINTENANCE_TICKETS : "has_issues"
@@ -20,12 +22,15 @@ erDiagram
     GUESTS ||--o{ RESERVATIONS : "books"
     RESERVATIONS ||--o{ RESERVATION_CHARGES : "folio_items"
     RESERVATIONS ||--o{ PAYMENTS : "settled_by"
+    RESERVATIONS ||--o{ STOCK_MOVEMENTS : "minibar_deductions"
+    RESERVATIONS ||--o{ NOTIFICATION_LOGS : "alerts"
+
+    INVENTORY_ITEMS ||--o{ STOCK_MOVEMENTS : "tracks"
 
     ROLES {
         bigint id PK
         varchar code UK
         varchar name
-        varchar description
     }
 
     USERS {
@@ -34,7 +39,6 @@ erDiagram
         varchar email UK
         varchar password_hash
         varchar full_name
-        varchar phone
         bigint role_id FK
         boolean is_active
         timestamp last_login_at
@@ -50,7 +54,6 @@ erDiagram
         int max_children
         int size_sqm
         varchar bed_type
-        text amenities_json
     }
 
     ROOMS {
@@ -64,14 +67,11 @@ erDiagram
 
     GUESTS {
         bigint id PK
-        bigint user_id FK
         varchar first_name
         varchar last_name
         varchar email
         varchar phone
-        varchar id_type
         varchar id_number
-        varchar nationality
         varchar vip_level
     }
 
@@ -83,14 +83,14 @@ erDiagram
         bigint room_id FK
         date check_in_date
         date check_out_date
-        varchar status "PENDING|CONFIRMED|CHECKED_IN|CHECKED_OUT|CANCELLED|NO_SHOW"
-        varchar source "WEBSITE|WALK_IN|PHONE|OTA"
+        varchar status
         decimal nightly_rate
         int nights
         decimal room_subtotal
         decimal extra_charges
-        decimal tax_amount
         decimal discount_amount
+        varchar promo_code
+        decimal tax_amount
         decimal total_amount
         decimal paid_amount
     }
@@ -103,7 +103,6 @@ erDiagram
         int quantity
         decimal unit_price
         decimal amount
-        timestamp charged_at
     }
 
     PAYMENTS {
@@ -113,16 +112,70 @@ erDiagram
         decimal amount
         varchar method "CASH|CREDIT_CARD|PROMPTPAY|BANK_TRANSFER"
         varchar status "PENDING|COMPLETED|REFUNDED|FAILED"
-        timestamp paid_at
+        text slip_data
+        timestamp verified_at
+    }
+
+    PROMOTIONS {
+        bigint id PK
+        varchar code UK
+        varchar name
+        varchar discount_type "PERCENT|FIXED"
+        decimal discount_value
+        int min_nights
+        date valid_from
+        date valid_to
+        int max_uses
+        int used_count
+        boolean is_active
+    }
+
+    SEASONAL_RATES {
+        bigint id PK
+        varchar name
+        bigint room_type_id FK
+        date start_date
+        date end_date
+        decimal price_multiplier
+        boolean is_active
+    }
+
+    INVENTORY_ITEMS {
+        bigint id PK
+        varchar sku UK
+        varchar name
+        varchar category "MINIBAR|HOUSEKEEPING|AMENITY"
+        decimal unit_price
+        int stock_qty
+        int reorder_level
+        boolean is_active
+    }
+
+    STOCK_MOVEMENTS {
+        bigint id PK
+        bigint item_id FK
+        int delta_qty
+        varchar reason
+        bigint reservation_id FK
+        bigint created_by FK
+    }
+
+    NOTIFICATION_LOGS {
+        bigint id PK
+        varchar channel "EMAIL|LINE|SMS"
+        varchar recipient
+        varchar subject
+        text message
+        varchar status "SIMULATED|SENT|FAILED"
+        bigint reservation_id FK
     }
 
     MAINTENANCE_TICKETS {
         bigint id PK
         bigint room_id FK
         varchar title
-        varchar priority "LOW|MEDIUM|HIGH|URGENT"
-        varchar status "OPEN|IN_PROGRESS|RESOLVED|CANCELLED"
-        varchar assigned_to
+        varchar priority
+        varchar status
     }
 
     HOUSEKEEPING_LOGS {
@@ -131,7 +184,6 @@ erDiagram
         bigint staff_id FK
         varchar previous_status
         varchar new_status
-        varchar note
     }
 
     AUDIT_LOGS {

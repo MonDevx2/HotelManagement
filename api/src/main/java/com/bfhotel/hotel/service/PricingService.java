@@ -1,0 +1,157 @@
+package com.bfhotel.hotel.service;
+
+import com.bfhotel.hotel.domain.Enums;
+import com.bfhotel.hotel.domain.Promotion;
+import com.bfhotel.hotel.domain.RoomType;
+import com.bfhotel.hotel.domain.SeasonalRate;
+import com.bfhotel.hotel.repository.PromotionRepository;
+import com.bfhotel.hotel.repository.SeasonalRateRepository;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+@Service
+public class PricingService {
+    private final BigDecimal taxRate;
+    private final SeasonalRateRepository seasonalRateRepo;
+    private final PromotionRepository promotionRepo;
+
+    public PricingService(@Value("${app.hotel.tax-rate:0.07}") double taxRate,
+                          SeasonalRateRepository seasonalRateRepo,
+                          PromotionRepository promotionRepo) {
+        this.taxRate = BigDecimal.valueOf(taxRate);
+        this.seasonalRateRepo = seasonalRateRepo;
+        this.promotionRepo = promotionRepo;
+    }
+
+    public record QuoteResult(
+            int nights,
+            BigDecimal baseNightlyRate,
+            BigDecimal averageNightlyRate,
+            BigDecimal baseSubtotal,
+            BigDecimal roomSubtotal,
+            BigDecimal seasonalAdjustment,
+            List<String> appliedSeasons,
+            String promoCode,
+            String promoName,
+            BigDecimal discountAmount,
+            String promoError,
+            BigDecimal taxAmount,
+            BigDecimal totalAmount,
+            Promotion matchedPromo
+    ) {}
+
+    public QuoteResult calculateQuote(RoomType rt, LocalDate checkIn, LocalDate checkOut, String promoCode) {
+        if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
+            throw new IllegalArgumentException("วันที่เช็คเอาท์ต้องมากกว่าวันที่เช็คอิน");
+        }
+        int nights = (int) ChronoUnit.DAYS.between(checkIn, checkOut);
+        List<SeasonalRate> activeSeasons = seasonalRateRepo.findByActiveTrueOrderByStartDateAsc();
+
+        BigDecimal baseSubtotal = rt.getBasePrice().multiply(BigDecimal.valueOf(nights)).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal roomSubtotal = BigDecimal.ZERO;
+        Set<String> appliedSeasons = new LinkedHashSet<>();
+
+        for (int i = 0; i < nights; i++) {
+            LocalDate stayNight = checkIn.plusDays(i);
+            BigDecimal bestMultiplier = BigDecimal.ONE;
+            String bestSeasonName = null;
+            for (SeasonalRate sr : activeSeasons) {
+                boolean matchesType = sr.getRoomType() == null || sr.getRoomType().getId().equals(rt.getId());
+                boolean matchesDate = !stayNight.isBefore(sr.getStartDate()) && !stayNight.isAfter(sr.getEndDate());
+                if (matchesType && matchesDate && sr.getPriceMultiplier().compareTo(bestMultiplier) > 0) {
+                    bestMultiplier = sr.getPriceMultiplier();
+                    bestSeasonName = sr.getName() + " (×" + sr.getPriceMultiplier().stripTrailingZeros().toPlainString() + ")";
+                }
+            }
+            if (bestSeasonName != null) appliedSeasons.add(bestSeasonName);
+            roomSubtotal = roomSubtotal.add(
+                    rt.getBasePrice().multiply(bestMultiplier).setScale(2, RoundingMode.HALF_UP)
+            );
+        }
+
+        BigDecimal seasonalAdjustment = roomSubtotal.subtract(baseSubtotal);
+        BigDecimal avgNightly = roomSubtotal.divide(BigDecimal.valueOf(nights), 2, RoundingMode.HALF_UP);
+
+        BigDecimal discount = BigDecimal.ZERO;
+        String appliedPromoCode = null;
+        String promoName = null;
+        String promoError = null;
+        Promotion matchedPromo = null;
+
+        if (promoCode != null && !promoCode.isBlank()) {
+            String trimmed = promoCode.trim().toUpperCase();
+            Optional<Promotion> opt = promotionRepo.findByCodeIgnoreCase(trimmed);
+            if (opt.isEmpty() || !opt.get().isActive()) {
+                promoError = "ไม่พบโค้ดส่วนลด " + trimmed;
+            } else {
+                Promotion p = opt.get();
+                LocalDate today = LocalDate.now();
+                if (today.isBefore(p.getValidFrom()) || today.isAfter(p.getValidTo())) {
+                    promoError = "โค้ดส่วนลด " + trimmed + " หมดอายุหรือยังไม่เริ่มใช้งาน";
+                } else if (nights < p.getMinNights()) {
+                    promoError = "โค้ด " + trimmed + " ใช้ได้เมื่อเข้าพักอย่างน้อย " + p.getMinNights() + " คืน";
+                } else if (p.getMaxUses() != null && p.getUsedCount() >= p.getMaxUses()) {
+                    promoError = "โค้ด " + trimmed + " ถูกใช้งานครบจำนวนแล้ว";
+                } else {
+                    if (p.getDiscountType() == Enums.DiscountType.PERCENT) {
+                        discount = roomSubtotal.multiply(p.getDiscountValue())
+                                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                    } else {
+                        discount = p.getDiscountValue().setScale(2, RoundingMode.HALF_UP);
+                    }
+                    if (discount.compareTo(roomSubtotal) > 0) discount = roomSubtotal;
+                    appliedPromoCode = p.getCode();
+                    promoName = p.getName();
+                    matchedPromo = p;
+                }
+            }
+        }
+
+        BigDecimal taxable = roomSubtotal.subtract(discount).max(BigDecimal.ZERO);
+        BigDecimal tax = taxable.multiply(taxRate).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal total = taxable.add(tax);
+
+        return new QuoteResult(
+                nights,
+                rt.getBasePrice(),
+                avgNightly,
+                baseSubtotal,
+                roomSubtotal,
+                seasonalAdjustment,
+                new ArrayList<>(appliedSeasons),
+                appliedPromoCode,
+                promoName,
+                discount,
+                promoError,
+                tax,
+                total,
+                matchedPromo
+        );
+    }
+
+    public Map<String, Object> toResponseMap(QuoteResult q, RoomType rt) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("roomTypeId", rt.getId());
+        m.put("roomTypeName", rt.getName());
+        m.put("nights", q.nights());
+        m.put("baseNightlyRate", q.baseNightlyRate());
+        m.put("averageNightlyRate", q.averageNightlyRate());
+        m.put("baseSubtotal", q.baseSubtotal());
+        m.put("roomSubtotal", q.roomSubtotal());
+        m.put("seasonalAdjustment", q.seasonalAdjustment());
+        m.put("appliedSeasons", q.appliedSeasons());
+        m.put("promoCode", q.promoCode());
+        m.put("promoName", q.promoName());
+        m.put("discountAmount", q.discountAmount());
+        m.put("promoError", q.promoError());
+        m.put("taxAmount", q.taxAmount());
+        m.put("totalAmount", q.totalAmount());
+        return m;
+    }
+}

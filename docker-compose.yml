@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: grand-aurora-db
+    container_name: bfhotel-db
     environment:
       POSTGRES_DB: hotel_db
       POSTGRES_USER: hotel_user
@@ -10,8 +10,6 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hotel_user -d hotel_db"]
       interval: 5s
@@ -20,13 +18,14 @@ services:
 
   api:
     build: ./api
-    container_name: grand-aurora-api
+    container_name: bfhotel-api
     environment:
       SPRING_PROFILES_ACTIVE: postgres
       DB_URL: jdbc:postgresql://postgres:5432/hotel_db
       DB_USERNAME: hotel_user
       DB_PASSWORD: hotel_pass
       JWT_SECRET: change-this-secret-in-production-to-a-long-random-key-2026
+      PROMPTPAY_ID: "0811111111"
     ports:
       - "8080:8080"
     depends_on:
@@ -35,7 +34,7 @@ services:
 
   web:
     build: ./web
-    container_name: grand-aurora-web
+    container_name: bfhotel-web
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8080
     ports:

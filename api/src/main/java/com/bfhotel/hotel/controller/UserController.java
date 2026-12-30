@@ -1,0 +1,111 @@
+package com.bfhotel.hotel.controller;
+
+import com.bfhotel.hotel.domain.Role;
+import com.bfhotel.hotel.domain.User;
+import com.bfhotel.hotel.repository.RoleRepository;
+import com.bfhotel.hotel.repository.UserRepository;
+import com.bfhotel.hotel.service.AuditLogService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+
+@RestController
+@RequestMapping("/api/v1/users")
+public class UserController {
+    private final UserRepository userRepo;
+    private final RoleRepository roleRepo;
+    private final PasswordEncoder passwordEncoder;
+    private final AuditLogService auditLogService;
+
+    public UserController(UserRepository userRepo, RoleRepository roleRepo,
+                          PasswordEncoder passwordEncoder, AuditLogService auditLogService) {
+        this.userRepo = userRepo;
+        this.roleRepo = roleRepo;
+        this.passwordEncoder = passwordEncoder;
+        this.auditLogService = auditLogService;
+    }
+
+    public record CreateUserRequest(
+            @NotBlank String username,
+            @NotBlank @Email String email,
+            @NotBlank @Size(min = 6) String password,
+            @NotBlank String fullName,
+            String phone,
+            @NotBlank String roleCode
+    ) {}
+
+    public record UpdateUserRequest(String fullName, String email, String phone, String roleCode, Boolean active) {}
+    public record ResetPasswordRequest(@NotBlank @Size(min = 6) String newPassword) {}
+
+    @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    public List<User> list() {
+        return userRepo.findAll();
+    }
+
+    @GetMapping("/roles")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    public List<Role> listRoles() {
+        return roleRepo.findAll();
+    }
+
+    @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
+    public User create(@Valid @RequestBody CreateUserRequest req) {
+        if (userRepo.existsByUsername(req.username().trim())) {
+            throw new IllegalStateException("มีชื่อผู้ใช้ " + req.username() + " อยู่แล้ว");
+        }
+        Role role = roleRepo.findByCode(req.roleCode().trim().toUpperCase())
+                .orElseThrow(() -> new NoSuchElementException("ไม่พบบทบาท " + req.roleCode()));
+        User u = new User();
+        u.setUsername(req.username().trim());
+        u.setEmail(req.email().trim());
+        u.setPasswordHash(passwordEncoder.encode(req.password()));
+        u.setFullName(req.fullName().trim());
+        u.setPhone(req.phone());
+        u.setRole(role);
+        u.setActive(true);
+        u = userRepo.save(u);
+        auditLogService.log("CREATE_USER", "USER", String.valueOf(u.getId()),
+                "สร้างผู้ใช้ " + u.getUsername() + " (" + role.getCode() + ")");
+        return u;
+    }
+
+    @PatchMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public User update(@PathVariable Long id, @RequestBody UpdateUserRequest req) {
+        User u = userRepo.findById(id).orElseThrow(() -> new NoSuchElementException("ไม่พบผู้ใช้งาน"));
+        if (req.fullName() != null && !req.fullName().isBlank()) u.setFullName(req.fullName().trim());
+        if (req.email() != null && !req.email().isBlank()) u.setEmail(req.email().trim());
+        if (req.phone() != null) u.setPhone(req.phone());
+        if (req.roleCode() != null && !req.roleCode().isBlank()) {
+            Role role = roleRepo.findByCode(req.roleCode().trim().toUpperCase())
+                    .orElseThrow(() -> new NoSuchElementException("ไม่พบบทบาท " + req.roleCode()));
+            u.setRole(role);
+        }
+        if (req.active() != null) u.setActive(req.active());
+        u = userRepo.save(u);
+        auditLogService.log("UPDATE_USER", "USER", String.valueOf(u.getId()),
+                "อัปเดตผู้ใช้ " + u.getUsername() + " (active=" + u.isActive() + ")");
+        return u;
+    }
+
+    @PostMapping("/{id}/reset-password")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Object> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordRequest req) {
+        User u = userRepo.findById(id).orElseThrow(() -> new NoSuchElementException("ไม่พบผู้ใช้งาน"));
+        u.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        userRepo.save(u);
+        auditLogService.log("RESET_PASSWORD", "USER", String.valueOf(u.getId()),
+                "รีเซ็ตรหัสผ่านบัญชี " + u.getUsername());
+        return Map.of("reset", true, "username", u.getUsername());
+    }
+}

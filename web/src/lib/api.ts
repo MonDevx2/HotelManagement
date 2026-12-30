@@ -20,9 +20,38 @@ export interface AvailabilityItem {
   nights: number;
   totalRooms: number;
   availableRooms: number;
+  averageNightlyRate?: number;
+  seasonalAdjustment?: number;
+  appliedSeasons?: string[];
   roomSubtotal: number;
   taxAmount: number;
   totalEstimate: number;
+}
+
+export interface PricingQuote {
+  roomTypeId: number;
+  roomTypeName: string;
+  nights: number;
+  baseNightlyRate: number;
+  averageNightlyRate: number;
+  baseSubtotal: number;
+  roomSubtotal: number;
+  seasonalAdjustment: number;
+  appliedSeasons: string[];
+  promoCode: string | null;
+  promoName: string | null;
+  discountAmount: number;
+  promoError: string | null;
+  taxAmount: number;
+  totalAmount: number;
+}
+
+export interface PromptPayResponse {
+  confirmationCode: string;
+  promptPayId: string;
+  merchantName: string;
+  amount: number;
+  payload: string;
 }
 
 export function parseAmenities(json?: string): string[] {
@@ -40,7 +69,7 @@ export function formatTHB(amount: number): string {
     style: 'currency',
     currency: 'THB',
     maximumFractionDigits: 0,
-  }).format(amount);
+  }).format(amount || 0);
 }
 
 export async function fetchRoomTypes(): Promise<RoomType[]> {
@@ -67,6 +96,26 @@ export async function checkAvailability(
   return res.json();
 }
 
+export async function fetchPricingQuote(
+  roomTypeId: number,
+  checkIn: string,
+  checkOut: string,
+  promoCode?: string
+): Promise<PricingQuote> {
+  const params = new URLSearchParams({
+    roomTypeId: String(roomTypeId),
+    checkIn,
+    checkOut,
+  });
+  if (promoCode && promoCode.trim()) params.set('promoCode', promoCode.trim());
+  const res = await fetch(`${API_URL}/api/v1/pricing/quote?${params.toString()}`, { cache: 'no-store' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ message: 'ไม่สามารถคำนวณราคาได้' }));
+    throw new Error(err.message || 'ไม่สามารถคำนวณราคาได้');
+  }
+  return res.json();
+}
+
 export async function createPublicBooking(payload: {
   roomTypeId: number;
   checkInDate: string;
@@ -80,6 +129,7 @@ export async function createPublicBooking(payload: {
   idNumber?: string;
   nationality?: string;
   specialRequests?: string;
+  promoCode?: string;
 }) {
   const res = await fetch(`${API_URL}/api/v1/reservations/public`, {
     method: 'POST',
@@ -102,6 +152,38 @@ export async function lookupReservation(code: string, phone?: string) {
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: 'ไม่พบข้อมูลการจอง' }));
     throw new Error(err.message || 'ไม่พบข้อมูลการจอง');
+  }
+  return res.json();
+}
+
+export async function fetchPromptPayQr(code: string, amount?: number): Promise<PromptPayResponse> {
+  const params = new URLSearchParams({ code });
+  if (amount && amount > 0) params.set('amount', String(amount));
+  const res = await fetch(`${API_URL}/api/v1/payments/promptpay-qr?${params.toString()}`, {
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ message: 'ไม่สามารถสร้าง PromptPay QR ได้' }));
+    throw new Error(err.message || 'ไม่สามารถสร้าง PromptPay QR ได้');
+  }
+  return res.json();
+}
+
+export async function submitPaymentSlip(payload: {
+  confirmationCode: string;
+  amount: number;
+  method?: string;
+  slipData: string;
+  note?: string;
+}) {
+  const res = await fetch(`${API_URL}/api/v1/payments/public-slip`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ message: 'ไม่สามารถส่งสลิปได้' }));
+    throw new Error(err.message || 'ไม่สามารถส่งสลิปได้');
   }
   return res.json();
 }

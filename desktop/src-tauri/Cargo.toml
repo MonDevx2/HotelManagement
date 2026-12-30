@@ -1,12 +1,12 @@
 [package]
-name = "grand-aurora-frontdesk"
+name = "bfhotel-frontdesk"
 version = "1.0.0"
-description = "Grand Aurora Hotel Front Desk Desktop Application (Rust + Tauri v2)"
-authors = ["Grand Aurora Hotel Team"]
+description = "BFhotel Front Desk Desktop Application (Rust + Tauri v2)"
+authors = ["BFhotel Team"]
 edition = "2021"
 
 [lib]
-name = "grand_aurora_frontdesk_lib"
+name = "bfhotel_frontdesk_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

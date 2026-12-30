@@ -44,5 +44,6 @@ next-env.d.ts
 
 ### Rust / Tauri ###
 desktop/src-tauri/target/
+desktop/src-tauri/gen/
 .DS_Store
 

@@ -16,6 +16,12 @@ import {
   LogIn,
   Receipt,
   Printer,
+  BarChart3,
+  Package,
+  Settings2,
+  ShieldCheck,
+  Bell,
+  Eye,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -26,8 +32,24 @@ import {
   setApiBaseUrl,
   setAuthToken,
 } from './lib/bridge';
+import ReportsTab from './components/ReportsTab';
+import InventoryTab from './components/InventoryTab';
+import RoomRateSetupTab from './components/RoomRateSetupTab';
+import StaffAuditTab from './components/StaffAuditTab';
+import NotificationsTab from './components/NotificationsTab';
 
-type Tab = 'dashboard' | 'rooms' | 'reservations' | 'guests' | 'payments' | 'maintenance';
+type Tab =
+  | 'dashboard'
+  | 'rooms'
+  | 'reservations'
+  | 'guests'
+  | 'payments'
+  | 'reports'
+  | 'inventory'
+  | 'setup'
+  | 'maintenance'
+  | 'staff'
+  | 'notifications';
 
 const ROOM_STATUS_STYLE: Record<string, string> = {
   AVAILABLE: 'border-emerald-300 bg-emerald-50 text-emerald-800',
@@ -71,8 +93,8 @@ const CHARGE_LABEL: Record<string, string> = {
 export default function App() {
   const [user, setUser] = useState<any>(null);
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
-  const [username, setUsername] = useState('frontdesk');
-  const [password, setPassword] = useState('front123');
+  const [username, setUsername] = useState('admin');
+  const [password, setPassword] = useState('admin123');
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
@@ -87,6 +109,7 @@ export default function App() {
   const [guests, setGuests] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<any[]>([]);
 
   // Walk-in Modal
   const [showWalkIn, setShowWalkIn] = useState(false);
@@ -98,19 +121,23 @@ export default function App() {
     checkInDate: new Date().toISOString().split('T')[0],
     checkOutDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0],
     adults: 2,
+    promoCode: '',
     source: 'WALK_IN',
   });
 
-  // Payment Modal
+  // Payment Modal & Slip Preview
   const [payModal, setPayModal] = useState<any>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('PROMPTPAY');
+  const [previewSlip, setPreviewSlip] = useState<any>(null);
 
   // Folio & Receipt Modal
   const [folioDetail, setFolioDetail] = useState<any>(null);
   const [folioLoading, setFolioLoading] = useState(false);
+  const [chargeMode, setChargeMode] = useState<'inventory' | 'manual'>('inventory');
+  const [invCharge, setInvCharge] = useState({ itemId: '', quantity: 1 });
   const [chargeForm, setChargeForm] = useState({
-    category: 'MINIBAR',
+    category: 'ROOM_SERVICE',
     description: '',
     quantity: 1,
     unitPrice: '',
@@ -126,36 +153,47 @@ export default function App() {
     assignedTo: 'ทีมช่างประจำกะ',
   });
 
-  const notify = (msg: string) => {
+  const notify = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3000);
-  };
+    setTimeout(() => setToast(''), 3500);
+  }, []);
 
   const loadAll = useCallback(async () => {
+    if (!user) return;
     setLoading(true);
     try {
-      const [s, rm, rt, res, g, p, t] = await Promise.all([
+      const role = user.role;
+      const canFront = role === 'ADMIN' || role === 'MANAGER' || role === 'RECEPTIONIST';
+
+      const [s, rm, rt, t, inv] = await Promise.all([
         apiRequest('GET', '/api/v1/dashboard/summary'),
         apiRequest('GET', '/api/v1/rooms'),
         apiRequest('GET', '/api/v1/room-types'),
-        apiRequest('GET', '/api/v1/reservations'),
-        apiRequest('GET', '/api/v1/guests'),
-        apiRequest('GET', '/api/v1/payments'),
         apiRequest('GET', '/api/v1/maintenance'),
+        apiRequest('GET', '/api/v1/inventory'),
       ]);
       setSummary(s);
       setRooms(rm);
       setRoomTypes(rt);
-      setReservations(res);
-      setGuests(g);
-      setPayments(p);
       setTickets(t);
+      setInventoryItems(inv);
+
+      if (canFront) {
+        const [res, g, p] = await Promise.all([
+          apiRequest('GET', '/api/v1/reservations'),
+          apiRequest('GET', '/api/v1/guests'),
+          apiRequest('GET', '/api/v1/payments'),
+        ]);
+        setReservations(res);
+        setGuests(g);
+        setPayments(p);
+      }
     } catch (e: any) {
       notify(`โหลดข้อมูลไม่สำเร็จ: ${e.message}`);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user, notify]);
 
   useEffect(() => {
     if (user) loadAll();
@@ -169,6 +207,7 @@ export default function App() {
       await setApiBaseUrl(apiUrl);
       const data = await login(username, password);
       setUser(data.user);
+      setTab('dashboard');
     } catch (e: any) {
       setAuthError(e.message || 'ไม่สามารถเชื่อมต่อ Spring Boot 4 API');
     } finally {
@@ -213,15 +252,20 @@ export default function App() {
 
   async function submitWalkIn(e: React.FormEvent) {
     e.preventDefault();
-    await apiRequest('POST', '/api/v1/reservations', {
-      ...walkIn,
-      roomTypeId: Number(walkIn.roomTypeId),
-      adults: Number(walkIn.adults),
-      children: 0,
-    });
-    setShowWalkIn(false);
-    notify('สร้างรายการจอง Walk-in สำเร็จ!');
-    loadAll();
+    try {
+      await apiRequest('POST', '/api/v1/reservations', {
+        ...walkIn,
+        roomTypeId: Number(walkIn.roomTypeId),
+        adults: Number(walkIn.adults),
+        children: 0,
+        promoCode: walkIn.promoCode.trim() || undefined,
+      });
+      setShowWalkIn(false);
+      notify('สร้างรายการจอง Walk-in สำเร็จ!');
+      loadAll();
+    } catch (err: any) {
+      notify(err.message);
+    }
   }
 
   async function submitPayment(e: React.FormEvent) {
@@ -237,11 +281,28 @@ export default function App() {
     loadAll();
   }
 
+  async function handleVerifyPayment(id: number, approve: boolean) {
+    try {
+      await apiRequest('PATCH', `/api/v1/payments/${id}/${approve ? 'verify' : 'reject'}`, {
+        note: approve ? `อนุมัติโดย ${user?.fullName}` : `ปฏิเสธโดย ${user?.fullName}`,
+      });
+      notify(approve ? 'อนุมัติสลิปและตัดยอดเรียบร้อย!' : 'ปฏิเสธสลิปเรียบร้อย');
+      setPreviewSlip(null);
+      loadAll();
+    } catch (e: any) {
+      notify(e.message);
+    }
+  }
+
   async function openFolio(reservationId: number) {
     setFolioLoading(true);
     try {
       const detail = await apiRequest('GET', `/api/v1/reservations/${reservationId}`);
       setFolioDetail(detail);
+      const minibar = inventoryItems.filter((it) => it.unitPrice > 0);
+      if (minibar.length > 0 && !invCharge.itemId) {
+        setInvCharge({ itemId: String(minibar[0].id), quantity: 1 });
+      }
     } catch (e: any) {
       notify(`โหลด Folio ไม่สำเร็จ: ${e.message}`);
     } finally {
@@ -253,16 +314,29 @@ export default function App() {
     e.preventDefault();
     if (!folioDetail) return;
     const resId = folioDetail.reservation.id;
-    await apiRequest('POST', `/api/v1/reservations/${resId}/charges`, {
-      category: chargeForm.category,
-      description: chargeForm.description,
-      quantity: Number(chargeForm.quantity),
-      unitPrice: Number(chargeForm.unitPrice),
-    });
-    setChargeForm({ category: 'MINIBAR', description: '', quantity: 1, unitPrice: '' });
-    notify('เพิ่มค่าใช้จ่ายเสริมเรียบร้อย!');
-    await openFolio(resId);
-    loadAll();
+    try {
+      if (chargeMode === 'inventory') {
+        await apiRequest('POST', '/api/v1/inventory/charge-folio', {
+          reservationId: resId,
+          itemId: Number(invCharge.itemId),
+          quantity: Number(invCharge.quantity),
+        });
+        notify('เบิกมินิบาร์ ตัดสต็อก และคิดเข้าบิลเรียบร้อย!');
+      } else {
+        await apiRequest('POST', `/api/v1/reservations/${resId}/charges`, {
+          category: chargeForm.category,
+          description: chargeForm.description,
+          quantity: Number(chargeForm.quantity),
+          unitPrice: Number(chargeForm.unitPrice),
+        });
+        setChargeForm({ category: 'ROOM_SERVICE', description: '', quantity: 1, unitPrice: '' });
+        notify('เพิ่มค่าใช้จ่ายเสริมเรียบร้อย!');
+      }
+      await openFolio(resId);
+      loadAll();
+    } catch (err: any) {
+      notify(err.message);
+    }
   }
 
   async function updateTicketStatus(id: number, status: string) {
@@ -288,15 +362,15 @@ export default function App() {
 
   if (!user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-navy-950 p-4">
-        <div className="w-full max-w-md rounded-3xl border border-gold-400/20 bg-white p-8 shadow-2xl">
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-navy-950 via-navy-900 to-[#14213d] p-4">
+        <div className="w-full max-w-md rounded-3xl border border-gold-400/25 bg-white p-8 shadow-2xl">
           <div className="mb-6 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-navy-900 text-gold-400">
-              <Sparkles className="h-6 w-6" />
+            <div className="mx-auto flex h-13 w-13 items-center justify-center rounded-2xl bg-navy-900 p-3 text-gold-400 shadow-lg">
+              <Sparkles className="h-7 w-7" />
             </div>
-            <h1 className="mt-3 text-xl font-bold text-navy-900">Grand Aurora Front Desk</h1>
+            <h1 className="mt-3 text-xl font-bold text-navy-900">BFhotel Front Desk PMS</h1>
             <p className="mt-1 text-xs text-slate-500">
-              Desktop PMS ({isTauriRuntime() ? 'Rust + Tauri Native' : 'Web Preview Mode'}) · Spring Boot 4 API
+              {isTauriRuntime() ? 'Rust + Tauri v2 Native Desktop' : 'Web Preview Mode'} · Spring Boot 4 + Flyway
             </p>
           </div>
 
@@ -320,64 +394,80 @@ export default function App() {
             </div>
             {authError && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{authError}</div>}
             <button type="submit" disabled={authLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 py-3 text-sm font-semibold text-gold-400 hover:bg-navy-800">
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 py-3 text-sm font-bold text-gold-400 hover:bg-navy-800">
               <LogIn className="h-4 w-4" /> {authLoading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ Front Desk'}
             </button>
           </form>
 
-          <div className="mt-5 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-500">
-            <div className="font-semibold text-slate-700">บัญชีทดสอบ:</div>
-            <div>frontdesk / front123 (พนักงานต้อนรับ)</div>
-            <div>admin / admin123 (ผู้ดูแลระบบ)</div>
-            <div>housekeeping / house123 (แม่บ้าน/ช่าง)</div>
+          <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600">
+            <div><strong>admin</strong> / admin123</div>
+            <div><strong>manager</strong> / manager123</div>
+            <div><strong>frontdesk</strong> / front123</div>
+            <div><strong>housekeeping</strong> / house123</div>
           </div>
         </div>
       </div>
     );
   }
 
-  const navItems: { id: Tab; label: string; icon: any }[] = [
-    { id: 'dashboard', label: 'ภาพรวม', icon: LayoutDashboard },
-    { id: 'rooms', label: 'ผังห้องพัก', icon: BedDouble },
-    { id: 'reservations', label: 'การจอง / เช็คอิน', icon: CalendarCheck },
-    { id: 'guests', label: 'ลูกค้า', icon: Users },
-    { id: 'payments', label: 'การชำระเงิน', icon: CreditCard },
-    { id: 'maintenance', label: 'แจ้งซ่อม', icon: Wrench },
+  const isAdminOrManager = user.role === 'ADMIN' || user.role === 'MANAGER';
+  const canFront = isAdminOrManager || user.role === 'RECEPTIONIST';
+  const pendingSlipCount = payments.filter((p) => p.status === 'PENDING').length;
+
+  const navItems: { id: Tab; label: string; icon: any; show: boolean; badge?: number }[] = [
+    { id: 'dashboard', label: 'ภาพรวม', icon: LayoutDashboard, show: true },
+    { id: 'rooms', label: 'ผังห้องพัก', icon: BedDouble, show: true },
+    { id: 'reservations', label: 'การจอง / เช็คอิน', icon: CalendarCheck, show: canFront },
+    { id: 'guests', label: 'ลูกค้า', icon: Users, show: canFront },
+    { id: 'payments', label: 'การชำระเงิน', icon: CreditCard, show: canFront, badge: pendingSlipCount },
+    { id: 'reports', label: 'รายงาน & Night Audit', icon: BarChart3, show: canFront },
+    { id: 'inventory', label: 'คลังสินค้า & มินิบาร์', icon: Package, show: true },
+    { id: 'setup', label: 'ห้อง / ราคา / โปรฯ', icon: Settings2, show: isAdminOrManager },
+    { id: 'maintenance', label: 'แจ้งซ่อม', icon: Wrench, show: true },
+    { id: 'notifications', label: 'แจ้งเตือน LINE/Email', icon: Bell, show: canFront },
+    { id: 'staff', label: 'พนักงาน & Audit', icon: ShieldCheck, show: isAdminOrManager },
   ];
 
   return (
     <div className="flex h-screen overflow-hidden bg-slate-100">
       {/* Sidebar */}
       <aside className="flex w-64 flex-col bg-gradient-to-b from-navy-950 via-navy-900 to-[#111d36] text-white shadow-xl print:hidden">
-        <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
+        <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
           <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-400 to-gold-500 text-navy-950 shadow-lg">
             <Sparkles className="h-5 w-5" />
           </div>
           <div>
-            <div className="text-sm font-bold tracking-wider text-gold-400">GRAND AURORA</div>
+            <div className="text-sm font-bold tracking-wider text-gold-400">BFHOTEL</div>
             <div className="text-[10px] tracking-wide text-slate-400">Front Desk · Rust Desktop</div>
           </div>
         </div>
 
-        <nav className="flex-1 space-y-1.5 p-3.5">
-          {navItems.map((item) => (
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+          {navItems.filter((n) => n.show).map((item) => (
             <button
               key={item.id}
               onClick={() => setTab(item.id)}
-              className={`flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium transition duration-200 ${
+              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2 text-xs font-semibold transition duration-150 ${
                 tab === item.id
-                  ? 'bg-gradient-to-r from-gold-400 to-[#e2be52] font-bold text-navy-950 shadow-[0_6px_16px_-6px_rgba(212,175,55,0.65)]'
+                  ? 'bg-gradient-to-r from-gold-400 to-[#e2be52] text-navy-950 shadow-[0_6px_16px_-6px_rgba(212,175,55,0.65)]'
                   : 'text-slate-300 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <item.icon className="h-4 w-4" /> {item.label}
+              <span className="flex items-center gap-2.5">
+                <item.icon className="h-4 w-4 shrink-0" /> {item.label}
+              </span>
+              {item.badge && item.badge > 0 ? (
+                <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {item.badge}
+                </span>
+              ) : null}
             </button>
           ))}
         </nav>
 
         <div className="border-t border-white/10 p-4">
           <div className="text-xs font-semibold">{user.fullName}</div>
-          <div className="text-[11px] text-slate-400">{user.roleName}</div>
+          <div className="text-[11px] text-gold-400">{user.role} · {user.roleName}</div>
           <button
             onClick={handleLogout}
             className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/20 py-1.5 text-xs hover:bg-white/10"
@@ -388,23 +478,25 @@ export default function App() {
       </aside>
 
       {/* Main */}
-      <main className="flex flex-1 flex-col overflow-hidden print:hidden">
-        <header className="flex items-center justify-between border-b bg-white px-6 py-3.5">
+      <main className="flex flex-1 flex-col overflow-hidden print:overflow-visible">
+        <header className="flex items-center justify-between border-b bg-white px-6 py-3.5 print:hidden">
           <h2 className="text-lg font-bold text-navy-900">
             {navItems.find((n) => n.id === tab)?.label}
           </h2>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             {toast && <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">{toast}</span>}
             {tab === 'maintenance' && (
               <button onClick={() => { setTicketForm((f) => ({ ...f, roomId: rooms[0]?.id || 1 })); setShowNewTicket(true); }}
-                className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-600">
+                className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-600">
                 <Plus className="h-3.5 w-3.5" /> แจ้งซ่อม
               </button>
             )}
-            <button onClick={() => setShowWalkIn(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-navy-900 px-3.5 py-2 text-xs font-semibold text-gold-400 hover:bg-navy-800">
-              <Plus className="h-3.5 w-3.5" /> จอง Walk-in
-            </button>
+            {canFront && (
+              <button onClick={() => setShowWalkIn(true)}
+                className="flex items-center gap-1.5 rounded-lg bg-navy-900 px-3.5 py-2 text-xs font-bold text-gold-400 hover:bg-navy-800">
+                <Plus className="h-3.5 w-3.5" /> จอง Walk-in
+              </button>
+            )}
             <button onClick={loadAll}
               className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> รีเฟรช
@@ -419,29 +511,31 @@ export default function App() {
                 <StatCard label="อัตราเข้าพัก (Occupancy)" value={`${summary.occupancyRate}%`} sub={`${summary.occupiedRooms + summary.reservedRooms}/${summary.totalRooms} ห้อง`} color="bg-navy-900 text-gold-400" />
                 <StatCard label="ห้องว่างพร้อมขาย" value={summary.availableRooms} sub={`รอทำความสะอาด ${summary.dirtyRooms} ห้อง`} color="bg-emerald-600 text-white" />
                 <StatCard label="เช็คอิน / เช็คเอาท์วันนี้" value={`${summary.arrivalsToday} / ${summary.departuresToday}`} sub={`ใบแจ้งซ่อมค้าง ${summary.openMaintenanceTickets} งาน`} color="bg-amber-500 text-white" />
-                <StatCard label="รายรับรวมที่ชำระแล้ว" value={formatTHB(summary.totalRevenue)} sub="ยอดรวมจากระบบการชำระเงิน" color="bg-sky-600 text-white" />
+                <StatCard label="รายรับรวมที่ชำระแล้ว" value={formatTHB(summary.totalRevenue)} sub={pendingSlipCount > 0 ? `สลิปรอตรวจสอบ ${pendingSlipCount} รายการ` : 'ยอดรวมจากระบบการชำระเงิน'} color="bg-sky-600 text-white" />
               </div>
 
-              <div className="rounded-2xl border bg-white p-5">
-                <h3 className="mb-3 text-sm font-bold text-navy-900">รายการจองล่าสุด</h3>
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b text-slate-500">
-                    <tr><th className="py-2">รหัส</th><th>ผู้เข้าพัก</th><th>ประเภทห้อง</th><th>เช็คอิน</th><th>ห้อง</th><th>สถานะ</th></tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {reservations.slice(0, 6).map((r) => (
-                      <tr key={r.id}>
-                        <td className="py-2.5 font-semibold text-navy-900">{r.confirmationCode}</td>
-                        <td>{r.guest.firstName} {r.guest.lastName}</td>
-                        <td>{r.roomType.name}</td>
-                        <td>{r.checkInDate}</td>
-                        <td>{r.room ? `ห้อง ${r.room.roomNumber}` : '-'}</td>
-                        <td><span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium">{RES_STATUS_LABEL[r.status] || r.status}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {canFront && (
+                <div className="rounded-2xl border bg-white p-5 shadow-sm">
+                  <h3 className="mb-3 text-sm font-bold text-navy-900">รายการจองล่าสุด</h3>
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b text-slate-500">
+                      <tr><th className="py-2">รหัส</th><th>ผู้เข้าพัก</th><th>ประเภทห้อง</th><th>เช็คอิน</th><th>ห้อง</th><th>สถานะ</th></tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {reservations.slice(0, 6).map((r) => (
+                        <tr key={r.id}>
+                          <td className="py-2.5 font-bold text-navy-900">{r.confirmationCode}</td>
+                          <td>{r.guest.firstName} {r.guest.lastName}</td>
+                          <td>{r.roomType.name}</td>
+                          <td>{r.checkInDate}</td>
+                          <td>{r.room ? `ห้อง ${r.room.roomNumber}` : '-'}</td>
+                          <td><span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium">{RES_STATUS_LABEL[r.status] || r.status}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
@@ -456,13 +550,15 @@ export default function App() {
                   <div className="mt-1 text-xs font-medium">{ROOM_STATUS_LABEL[rm.status]} · ชั้น {rm.floor}</div>
                   <div className="mt-0.5 text-[11px] opacity-80">ความสะอาด: {HK_LABEL[rm.housekeepingStatus]}</div>
                   <div className="mt-3 space-y-1.5">
-                    <select value={rm.status} onChange={(e) => updateRoomStatus(rm.id, e.target.value)}
-                      className="w-full rounded-lg border border-black/10 bg-white/90 px-2 py-1 text-[11px] text-slate-800">
-                      <option value="AVAILABLE">ว่าง</option>
-                      <option value="OCCUPIED">มีผู้เข้าพัก</option>
-                      <option value="RESERVED">ติดจอง</option>
-                      <option value="OUT_OF_ORDER">ปิดปรับปรุง</option>
-                    </select>
+                    {canFront && (
+                      <select value={rm.status} onChange={(e) => updateRoomStatus(rm.id, e.target.value)}
+                        className="w-full rounded-lg border border-black/10 bg-white/90 px-2 py-1 text-[11px] text-slate-800">
+                        <option value="AVAILABLE">ว่าง</option>
+                        <option value="OCCUPIED">มีผู้เข้าพัก</option>
+                        <option value="RESERVED">ติดจอง</option>
+                        <option value="OUT_OF_ORDER">ปิดปรับปรุง</option>
+                      </select>
+                    )}
                     <select value={rm.housekeepingStatus} onChange={(e) => updateHousekeeping(rm.id, e.target.value)}
                       className="w-full rounded-lg border border-black/10 bg-white/90 px-2 py-1 text-[11px] text-slate-800">
                       <option value="CLEAN">สะอาด</option>
@@ -477,7 +573,7 @@ export default function App() {
           )}
 
           {tab === 'reservations' && (
-            <div className="overflow-x-auto rounded-2xl border bg-white p-5">
+            <div className="overflow-x-auto rounded-2xl border bg-white p-5 shadow-sm">
               <table className="w-full text-left text-xs">
                 <thead className="border-b text-slate-500">
                   <tr>
@@ -520,7 +616,7 @@ export default function App() {
           )}
 
           {tab === 'guests' && (
-            <div className="rounded-2xl border bg-white p-5">
+            <div className="rounded-2xl border bg-white p-5 shadow-sm">
               <table className="w-full text-left text-xs">
                 <thead className="border-b text-slate-500">
                   <tr><th className="py-2">ชื่อ-นามสกุล</th><th>เบอร์โทร</th><th>อีเมล</th><th>เลขเอกสาร</th><th>สัญชาติ</th><th>ระดับ VIP</th></tr>
@@ -542,26 +638,53 @@ export default function App() {
           )}
 
           {tab === 'payments' && (
-            <div className="rounded-2xl border bg-white p-5">
+            <div className="overflow-x-auto rounded-2xl border bg-white p-5 shadow-sm">
               <table className="w-full text-left text-xs">
                 <thead className="border-b text-slate-500">
-                  <tr><th className="py-2">เลขที่ใบเสร็จ</th><th>รหัสการจอง (ID)</th><th>วิธีชำระ</th><th>จำนวนเงิน</th><th>สถานะ</th><th>หมายเหตุ</th></tr>
+                  <tr><th className="py-2">เลขที่ใบเสร็จ</th><th>การจอง (ID)</th><th>วิธีชำระ</th><th>จำนวนเงิน</th><th>สลิป</th><th>สถานะ</th><th>หมายเหตุ</th><th className="text-right">ตรวจสอบ</th></tr>
                 </thead>
                 <tbody className="divide-y">
                   {payments.map((p) => (
                     <tr key={p.id}>
-                      <td className="py-3 font-semibold">{p.paymentReference}</td>
+                      <td className="py-3 font-bold text-navy-900">{p.paymentReference}</td>
                       <td>#{p.reservationId}</td>
                       <td>{p.method}</td>
                       <td className="font-bold text-emerald-700">{formatTHB(p.amount)}</td>
-                      <td><span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">{p.status}</span></td>
-                      <td>{p.note || '-'}</td>
+                      <td>
+                        {p.slipData ? (
+                          <button onClick={() => setPreviewSlip(p)} className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-100">
+                            <Eye className="h-3 w-3" /> ดูสลิป
+                          </button>
+                        ) : <span className="text-slate-300">-</span>}
+                      </td>
+                      <td>
+                        <span className={`rounded-full px-2 py-0.5 font-bold ${
+                          p.status === 'COMPLETED' ? 'bg-emerald-50 text-emerald-700'
+                          : p.status === 'PENDING' ? 'bg-amber-50 text-amber-800'
+                          : 'bg-rose-50 text-rose-700'
+                        }`}>{p.status}</span>
+                      </td>
+                      <td className="max-w-[180px] truncate">{p.note || '-'}</td>
+                      <td className="space-x-1 text-right whitespace-nowrap">
+                        {p.status === 'PENDING' && (
+                          <>
+                            <button onClick={() => handleVerifyPayment(p.id, true)} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700">อนุมัติ</button>
+                            <button onClick={() => handleVerifyPayment(p.id, false)} className="rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-100">ปฏิเสธ</button>
+                          </>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+
+          {tab === 'reports' && <ReportsTab notify={notify} />}
+          {tab === 'inventory' && <InventoryTab userRole={user.role} notify={notify} />}
+          {tab === 'setup' && <RoomRateSetupTab notify={notify} onChanged={loadAll} />}
+          {tab === 'staff' && <StaffAuditTab userRole={user.role} notify={notify} />}
+          {tab === 'notifications' && <NotificationsTab reservations={reservations} notify={notify} />}
 
           {tab === 'maintenance' && (
             <div className="grid gap-4 md:grid-cols-2">
@@ -589,6 +712,29 @@ export default function App() {
         </div>
       </main>
 
+      {/* Slip Preview Modal */}
+      {previewSlip && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-navy-900">ตรวจสอบสลิป {previewSlip.paymentReference}</h3>
+              <button onClick={() => setPreviewSlip(null)}><XCircle className="h-5 w-5 text-slate-400" /></button>
+            </div>
+            <img src={previewSlip.slipData} alt="Payment slip" className="mx-auto max-h-80 rounded-xl border object-contain" />
+            <div className="mt-3 flex justify-between rounded-xl bg-slate-50 px-4 py-2 text-xs">
+              <span>จำนวนเงินที่แจ้งโอน</span>
+              <strong className="text-base text-emerald-700">{formatTHB(previewSlip.amount)}</strong>
+            </div>
+            {previewSlip.status === 'PENDING' && (
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button onClick={() => handleVerifyPayment(previewSlip.id, true)} className="rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700">✓ อนุมัติสลิป</button>
+                <button onClick={() => handleVerifyPayment(previewSlip.id, false)} className="rounded-xl bg-rose-600 py-2.5 text-xs font-bold text-white hover:bg-rose-700">✕ ปฏิเสธ</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Walk-in Modal */}
       {showWalkIn && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden">
@@ -610,7 +756,8 @@ export default function App() {
               <input type="date" value={walkIn.checkInDate} onChange={(e) => setWalkIn({ ...walkIn, checkInDate: e.target.value })} className="rounded-xl border px-3 py-2 text-sm" />
               <input type="date" value={walkIn.checkOutDate} onChange={(e) => setWalkIn({ ...walkIn, checkOutDate: e.target.value })} className="rounded-xl border px-3 py-2 text-sm" />
             </div>
-            <button type="submit" className="w-full rounded-xl bg-navy-900 py-2.5 text-sm font-semibold text-gold-400">
+            <input placeholder="โค้ดส่วนลด (ถ้ามี เช่น WELCOME10)" value={walkIn.promoCode} onChange={(e) => setWalkIn({ ...walkIn, promoCode: e.target.value.toUpperCase() })} className="w-full rounded-xl border px-3 py-2 text-sm uppercase" />
+            <button type="submit" className="w-full rounded-xl bg-navy-900 py-2.5 text-sm font-bold text-gold-400">
               บันทึกการจอง
             </button>
           </form>
@@ -634,7 +781,7 @@ export default function App() {
               <option value="CREDIT_CARD">บัตรเครดิต (Credit Card)</option>
               <option value="BANK_TRANSFER">โอนผ่านธนาคาร (Transfer)</option>
             </select>
-            <button type="submit" className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white">
+            <button type="submit" className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white">
               <CheckCircle2 className="h-4 w-4" /> ยืนยันการรับชำระ
             </button>
           </form>
@@ -674,7 +821,7 @@ export default function App() {
                 onChange={(e) => setTicketForm({ ...ticketForm, assignedTo: e.target.value })}
                 className="rounded-xl border px-3 py-2 text-sm" />
             </div>
-            <button type="submit" className="w-full rounded-xl bg-amber-500 py-2.5 text-sm font-semibold text-white hover:bg-amber-600">
+            <button type="submit" className="w-full rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-white hover:bg-amber-600">
               บันทึกใบแจ้งซ่อม
             </button>
           </form>
@@ -684,28 +831,26 @@ export default function App() {
       {/* Folio & Printable Receipt Modal */}
       {(folioDetail || folioLoading) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:static print:bg-white print:p-0">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-7 shadow-2xl print:max-h-none print:shadow-none">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-7 shadow-2xl print:max-h-none print:shadow-none">
             {folioLoading || !folioDetail ? (
               <div className="py-12 text-center text-sm text-slate-500">กำลังโหลดข้อมูล Folio...</div>
             ) : (
               <>
-                {/* Receipt Header */}
                 <div className="flex items-start justify-between border-b pb-4">
                   <div>
-                    <div className="text-lg font-bold tracking-wider text-navy-900">GRAND AURORA HOTEL</div>
+                    <div className="text-lg font-bold tracking-wider text-navy-900">BFHOTEL</div>
                     <div className="text-[11px] text-slate-500">888 ถนนสุขุมวิท เขตวัฒนา กรุงเทพฯ 10110 · โทร 02-888-9999</div>
                     <div className="mt-1 text-xs font-semibold text-gold-500">ใบสรุปค่าใช้จ่าย / ใบเสร็จรับเงิน (Guest Folio)</div>
                   </div>
                   <div className="flex items-center gap-2 print:hidden">
                     <button onClick={() => window.print()}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-3 py-1.5 text-xs font-semibold text-gold-400">
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-3 py-1.5 text-xs font-bold text-gold-400">
                       <Printer className="h-3.5 w-3.5" /> พิมพ์ใบเสร็จ
                     </button>
                     <button onClick={() => setFolioDetail(null)}><XCircle className="h-5 w-5 text-slate-400" /></button>
                   </div>
                 </div>
 
-                {/* Guest & Stay Summary */}
                 <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-4 text-xs">
                   <div><span className="text-slate-500">รหัสการจอง:</span> <strong>{folioDetail.reservation.confirmationCode}</strong></div>
                   <div><span className="text-slate-500">ผู้เข้าพัก:</span> <strong>{folioDetail.reservation.guest.firstName} {folioDetail.reservation.guest.lastName}</strong></div>
@@ -713,7 +858,6 @@ export default function App() {
                   <div><span className="text-slate-500">ช่วงเข้าพัก:</span> <strong>{folioDetail.reservation.checkInDate} → {folioDetail.reservation.checkOutDate} ({folioDetail.reservation.nights} คืน)</strong></div>
                 </div>
 
-                {/* Line Items */}
                 <table className="mt-4 w-full text-left text-xs">
                   <thead className="border-b text-slate-500">
                     <tr><th className="py-2">รายการ</th><th className="text-right">จำนวน</th><th className="text-right">ราคาต่อหน่วย</th><th className="text-right">รวม (บาท)</th></tr>
@@ -741,36 +885,72 @@ export default function App() {
                   </tbody>
                 </table>
 
-                {/* Totals */}
                 <div className="mt-4 space-y-1.5 border-t pt-3 text-xs">
                   <div className="flex justify-between"><span>ค่าใช้จ่ายเสริมรวม</span><span>{formatTHB(folioDetail.reservation.extraCharges || 0)}</span></div>
+                  {Number(folioDetail.reservation.discountAmount || 0) > 0 && (
+                    <div className="flex justify-between text-emerald-700"><span>ส่วนลด ({folioDetail.reservation.promoCode})</span><span>-{formatTHB(folioDetail.reservation.discountAmount)}</span></div>
+                  )}
                   <div className="flex justify-between"><span>ภาษีมูลค่าเพิ่ม (VAT 7%)</span><span>{formatTHB(folioDetail.reservation.taxAmount)}</span></div>
                   <div className="flex justify-between border-t pt-1.5 text-sm font-bold text-navy-900"><span>ยอดสุทธิทั้งสิ้น</span><span>{formatTHB(folioDetail.reservation.totalAmount)}</span></div>
                   <div className="flex justify-between text-emerald-700"><span>ชำระแล้ว</span><span className="font-semibold">{formatTHB(folioDetail.reservation.paidAmount)}</span></div>
                   <div className="flex justify-between text-rose-600"><span>ยอดคงค้างชำระ</span><span className="font-bold">{formatTHB(folioDetail.balanceDue)}</span></div>
                 </div>
 
-                {/* Add Extra Charge Form (hidden on print) */}
+                {/* Add Extra Charge Form: toggle Minibar Stock vs Manual */}
                 <form onSubmit={submitCharge} className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 print:hidden">
-                  <div className="mb-2 text-xs font-bold text-navy-900">+ เพิ่มค่าใช้จ่ายเสริม (Extra Charge)</div>
-                  <div className="grid grid-cols-12 gap-2">
-                    <select value={chargeForm.category} onChange={(e) => setChargeForm({ ...chargeForm, category: e.target.value })}
-                      className="col-span-3 rounded-lg border bg-white px-2 py-1.5 text-xs">
-                      {Object.entries(CHARGE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                    </select>
-                    <input required placeholder="รายละเอียด เช่น น้ำดื่ม/ซักรีด" value={chargeForm.description}
-                      onChange={(e) => setChargeForm({ ...chargeForm, description: e.target.value })}
-                      className="col-span-4 rounded-lg border bg-white px-2 py-1.5 text-xs" />
-                    <input type="number" min={1} required value={chargeForm.quantity}
-                      onChange={(e) => setChargeForm({ ...chargeForm, quantity: Number(e.target.value) })}
-                      className="col-span-2 rounded-lg border bg-white px-2 py-1.5 text-xs" placeholder="จำนวน" />
-                    <input type="number" min={1} step="0.01" required value={chargeForm.unitPrice}
-                      onChange={(e) => setChargeForm({ ...chargeForm, unitPrice: e.target.value })}
-                      className="col-span-3 rounded-lg border bg-white px-2 py-1.5 text-xs" placeholder="ราคา/หน่วย" />
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="text-xs font-bold text-navy-900">+ เพิ่มค่าใช้จ่ายเสริม (Extra Charge)</span>
+                    <div className="flex gap-1 rounded-lg bg-slate-200 p-0.5 text-[11px] font-semibold">
+                      <button type="button" onClick={() => setChargeMode('inventory')}
+                        className={`rounded-md px-2.5 py-1 ${chargeMode === 'inventory' ? 'bg-navy-900 text-gold-400' : 'text-slate-600'}`}>
+                        เลือกจากสต็อกมินิบาร์
+                      </button>
+                      <button type="button" onClick={() => setChargeMode('manual')}
+                        className={`rounded-md px-2.5 py-1 ${chargeMode === 'manual' ? 'bg-navy-900 text-gold-400' : 'text-slate-600'}`}>
+                        กรอกรายการเอง
+                      </button>
+                    </div>
                   </div>
-                  <button type="submit" className="mt-2.5 rounded-lg bg-navy-900 px-4 py-1.5 text-xs font-semibold text-gold-400 hover:bg-navy-800">
-                    เพิ่มรายการค่าใช้จ่าย
-                  </button>
+
+                  {chargeMode === 'inventory' ? (
+                    <div className="grid grid-cols-12 gap-2">
+                      <select required value={invCharge.itemId} onChange={(e) => setInvCharge({ ...invCharge, itemId: e.target.value })}
+                        className="col-span-8 rounded-lg border bg-white px-2.5 py-1.5 text-xs">
+                        {inventoryItems.filter((it) => it.unitPrice > 0).map((it) => (
+                          <option key={it.id} value={it.id}>
+                            {it.name} — {formatTHB(it.unitPrice)} (คงเหลือ {it.stockQty})
+                          </option>
+                        ))}
+                      </select>
+                      <input type="number" min={1} required value={invCharge.quantity}
+                        onChange={(e) => setInvCharge({ ...invCharge, quantity: Number(e.target.value) })}
+                        className="col-span-2 rounded-lg border bg-white px-2 py-1.5 text-xs" />
+                      <button type="submit" className="col-span-2 rounded-lg bg-navy-900 py-1.5 text-xs font-bold text-gold-400">
+                        เพิ่ม+ตัดสต็อก
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-12 gap-2">
+                        <select value={chargeForm.category} onChange={(e) => setChargeForm({ ...chargeForm, category: e.target.value })}
+                          className="col-span-3 rounded-lg border bg-white px-2 py-1.5 text-xs">
+                          {Object.entries(CHARGE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                        </select>
+                        <input required placeholder="รายละเอียด เช่น รูมเซอร์วิส/ซักรีด" value={chargeForm.description}
+                          onChange={(e) => setChargeForm({ ...chargeForm, description: e.target.value })}
+                          className="col-span-4 rounded-lg border bg-white px-2 py-1.5 text-xs" />
+                        <input type="number" min={1} required value={chargeForm.quantity}
+                          onChange={(e) => setChargeForm({ ...chargeForm, quantity: Number(e.target.value) })}
+                          className="col-span-2 rounded-lg border bg-white px-2 py-1.5 text-xs" />
+                        <input type="number" min={1} step="0.01" required value={chargeForm.unitPrice}
+                          onChange={(e) => setChargeForm({ ...chargeForm, unitPrice: e.target.value })}
+                          className="col-span-3 rounded-lg border bg-white px-2 py-1.5 text-xs" placeholder="ราคา/หน่วย" />
+                      </div>
+                      <button type="submit" className="mt-2.5 rounded-lg bg-navy-900 px-4 py-1.5 text-xs font-bold text-gold-400">
+                        เพิ่มรายการค่าใช้จ่าย
+                      </button>
+                    </>
+                  )}
                 </form>
               </>
             )}

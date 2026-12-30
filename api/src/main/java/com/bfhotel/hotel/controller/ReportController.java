@@ -1,0 +1,222 @@
+package com.bfhotel.hotel.controller;
+
+import com.bfhotel.hotel.domain.Enums;
+import com.bfhotel.hotel.domain.Payment;
+import com.bfhotel.hotel.domain.Reservation;
+import com.bfhotel.hotel.repository.MaintenanceTicketRepository;
+import com.bfhotel.hotel.repository.PaymentRepository;
+import com.bfhotel.hotel.repository.ReservationRepository;
+import com.bfhotel.hotel.repository.RoomRepository;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+@RestController
+@RequestMapping("/api/v1/reports")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
+public class ReportController {
+    private final ReservationRepository reservationRepo;
+    private final PaymentRepository paymentRepo;
+    private final RoomRepository roomRepo;
+    private final MaintenanceTicketRepository maintenanceRepo;
+
+    public ReportController(ReservationRepository reservationRepo,
+                            PaymentRepository paymentRepo,
+                            RoomRepository roomRepo,
+                            MaintenanceTicketRepository maintenanceRepo) {
+        this.reservationRepo = reservationRepo;
+        this.paymentRepo = paymentRepo;
+        this.roomRepo = roomRepo;
+        this.maintenanceRepo = maintenanceRepo;
+    }
+
+    @GetMapping("/overview")
+    public Map<String, Object> overview(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        LocalDate end = to != null ? to : LocalDate.now().plusDays(7);
+        LocalDate start = from != null ? from : LocalDate.now().minusDays(30);
+        if (end.isBefore(start)) {
+            throw new IllegalArgumentException("วันที่สิ้นสุดต้องไม่น้อยกว่าวันที่เริ่มต้น");
+        }
+        long periodDays = Math.max(1, ChronoUnit.DAYS.between(start, end) + 1);
+        long totalRooms = Math.max(1, roomRepo.countByActiveTrue());
+
+        List<Reservation> activeBookings = reservationRepo.findAll().stream()
+                .filter(r -> r.getStatus() != Enums.ReservationStatus.CANCELLED
+                        && r.getStatus() != Enums.ReservationStatus.NO_SHOW
+                        && !r.getCheckInDate().isAfter(end)
+                        && !r.getCheckOutDate().isBefore(start))
+                .toList();
+
+        BigDecimal roomRevenue = BigDecimal.ZERO;
+        BigDecimal extraRevenue = BigDecimal.ZERO;
+        long totalRoomNights = 0;
+        Map<String, BigDecimal> byRoomType = new LinkedHashMap<>();
+
+        for (Reservation r : activeBookings) {
+            BigDecimal netRoom = r.getRoomSubtotal().subtract(r.getDiscountAmount()).max(BigDecimal.ZERO);
+            roomRevenue = roomRevenue.add(netRoom);
+            extraRevenue = extraRevenue.add(r.getExtraCharges());
+            totalRoomNights += r.getNights();
+            String rtName = r.getRoomType().getName();
+            byRoomType.merge(rtName, r.getTotalAmount(), BigDecimal::add);
+        }
+
+        List<Payment> completedPayments = paymentRepo.findAll().stream()
+                .filter(p -> p.getStatus() == Enums.PaymentStatus.COMPLETED)
+                .toList();
+        Map<String, BigDecimal> byPaymentMethod = new LinkedHashMap<>();
+        BigDecimal collectedRevenue = BigDecimal.ZERO;
+        for (Payment p : completedPayments) {
+            collectedRevenue = collectedRevenue.add(p.getAmount());
+            byPaymentMethod.merge(p.getMethod().name(), p.getAmount(), BigDecimal::add);
+        }
+
+        BigDecimal totalRevenue = roomRevenue.add(extraRevenue);
+        BigDecimal adr = totalRoomNights == 0 ? BigDecimal.ZERO
+                : roomRevenue.divide(BigDecimal.valueOf(totalRoomNights), 2, RoundingMode.HALF_UP);
+        long availableRoomNights = totalRooms * periodDays;
+        BigDecimal revPar = availableRoomNights == 0 ? BigDecimal.ZERO
+                : roomRevenue.divide(BigDecimal.valueOf(availableRoomNights), 2, RoundingMode.HALF_UP);
+        double occupancyRate = BigDecimal.valueOf(totalRoomNights * 100.0 / availableRoomNights)
+                .setScale(1, RoundingMode.HALF_UP).doubleValue();
+
+        // Daily check-in revenue snapshot (last 7 days or within range)
+        List<Map<String, Object>> daily = new ArrayList<>();
+        LocalDate dStart = start.isBefore(end.minusDays(13)) ? end.minusDays(13) : start;
+        for (LocalDate d = dStart; !d.isAfter(end); d = d.plusDays(1)) {
+            final LocalDate day = d;
+            long staying = activeBookings.stream()
+                    .filter(r -> !r.getCheckInDate().isAfter(day) && r.getCheckOutDate().isAfter(day))
+                    .count();
+            BigDecimal dayRev = activeBookings.stream()
+                    .filter(r -> !r.getCheckInDate().isAfter(day) && r.getCheckOutDate().isAfter(day))
+                    .map(Reservation::getNightlyRate)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            daily.add(Map.of("date", day.toString(), "occupiedRooms", staying, "estimatedRoomRevenue", dayRev));
+        }
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("from", start.toString());
+        m.put("to", end.toString());
+        m.put("totalBookings", activeBookings.size());
+        m.put("totalRoomNights", totalRoomNights);
+        m.put("roomRevenue", roomRevenue);
+        m.put("extraRevenue", extraRevenue);
+        m.put("totalRevenue", totalRevenue);
+        m.put("collectedRevenue", collectedRevenue);
+        m.put("adr", adr);
+        m.put("revPar", revPar);
+        m.put("occupancyRate", Math.min(100.0, occupancyRate));
+        m.put("byPaymentMethod", byPaymentMethod);
+        m.put("byRoomType", byRoomType);
+        m.put("dailyBreakdown", daily);
+        return m;
+    }
+
+    @GetMapping("/night-audit")
+    public Map<String, Object> nightAudit(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        LocalDate target = date != null ? date : LocalDate.now();
+        ZoneId zone = ZoneId.systemDefault();
+
+        List<Reservation> allRes = reservationRepo.findAll();
+        long arrivals = allRes.stream().filter(r -> r.getCheckInDate().equals(target)
+                && r.getStatus() != Enums.ReservationStatus.CANCELLED).count();
+        long departures = allRes.stream().filter(r -> r.getCheckOutDate().equals(target)
+                && r.getStatus() != Enums.ReservationStatus.CANCELLED).count();
+        long inHouse = allRes.stream().filter(r -> r.getStatus() == Enums.ReservationStatus.CHECKED_IN).count();
+        long noShowCandidates = allRes.stream().filter(r -> r.getCheckInDate().equals(target)
+                && (r.getStatus() == Enums.ReservationStatus.PENDING || r.getStatus() == Enums.ReservationStatus.CONFIRMED)).count();
+
+        List<Payment> allPayments = paymentRepo.findAll();
+        Map<String, BigDecimal> dayPaymentsByMethod = new LinkedHashMap<>();
+        BigDecimal dayTotalCollected = BigDecimal.ZERO;
+        for (Payment p : allPayments) {
+            if (p.getStatus() == Enums.PaymentStatus.COMPLETED
+                    && p.getPaidAt().atZone(zone).toLocalDate().equals(target)) {
+                dayTotalCollected = dayTotalCollected.add(p.getAmount());
+                dayPaymentsByMethod.merge(p.getMethod().name(), p.getAmount(), BigDecimal::add);
+            }
+        }
+        long pendingSlips = allPayments.stream().filter(p -> p.getStatus() == Enums.PaymentStatus.PENDING).count();
+        long openTickets = maintenanceRepo.countByStatusIn(
+                List.of(Enums.MaintenanceStatus.OPEN, Enums.MaintenanceStatus.IN_PROGRESS));
+        long dirtyRooms = roomRepo.countByActiveTrueAndHousekeepingStatus(Enums.HousekeepingStatus.DIRTY);
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("auditDate", target.toString());
+        m.put("arrivals", arrivals);
+        m.put("departures", departures);
+        m.put("inHouse", inHouse);
+        m.put("noShowCandidates", noShowCandidates);
+        m.put("dayTotalCollected", dayTotalCollected);
+        m.put("dayPaymentsByMethod", dayPaymentsByMethod);
+        m.put("pendingSlips", pendingSlips);
+        m.put("openMaintenanceTickets", openTickets);
+        m.put("dirtyRooms", dirtyRooms);
+        return m;
+    }
+
+    @GetMapping("/export/csv")
+    public ResponseEntity<byte[]> exportCsv(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        LocalDate end = to != null ? to : LocalDate.now().plusDays(30);
+        LocalDate start = from != null ? from : LocalDate.now().minusDays(30);
+
+        List<Reservation> rows = reservationRepo.findAllByOrderByCreatedAtDesc().stream()
+                .filter(r -> !r.getCheckInDate().isAfter(end) && !r.getCheckOutDate().isBefore(start))
+                .toList();
+
+        StringBuilder sb = new StringBuilder();
+        sb.append('\uFEFF'); // UTF-8 BOM so Microsoft Excel opens Thai cleanly
+        sb.append("รหัสการจอง,ผู้เข้าพัก,เบอร์โทร,ประเภทห้อง,ห้อง,เช็คอิน,เช็คเอาท์,คืน,ค่าห้อง,ส่วนลด,โปรโมชัน,ค่าใช้จ่ายเสริม,VAT 7%,ยอดสุทธิ,ชำระแล้ว,สถานะ,ช่องทาง\n");
+        for (Reservation r : rows) {
+            sb.append(csv(r.getConfirmationCode())).append(',')
+              .append(csv(r.getGuest().getFirstName() + " " + r.getGuest().getLastName())).append(',')
+              .append(csv(r.getGuest().getPhone())).append(',')
+              .append(csv(r.getRoomType().getName())).append(',')
+              .append(csv(r.getRoom() != null ? r.getRoom().getRoomNumber() : "-")).append(',')
+              .append(csv(r.getCheckInDate().toString())).append(',')
+              .append(csv(r.getCheckOutDate().toString())).append(',')
+              .append(r.getNights()).append(',')
+              .append(r.getRoomSubtotal()).append(',')
+              .append(r.getDiscountAmount()).append(',')
+              .append(csv(r.getPromoCode() != null ? r.getPromoCode() : "")).append(',')
+              .append(r.getExtraCharges()).append(',')
+              .append(r.getTaxAmount()).append(',')
+              .append(r.getTotalAmount()).append(',')
+              .append(r.getPaidAmount()).append(',')
+              .append(csv(r.getStatus().name())).append(',')
+              .append(csv(r.getSource().name())).append('\n');
+        }
+
+        byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"bfhotel-report-" + start + "-to-" + end + ".csv\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(bytes);
+    }
+
+    private String csv(String s) {
+        if (s == null) return "";
+        String escaped = s.replace("\"", "\"\"");
+        return "\"" + escaped + "\"";
+    }
+}

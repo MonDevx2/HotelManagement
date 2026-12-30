@@ -68,6 +68,29 @@ export async function apiRequest<T = any>(
   return json as T;
 }
 
+export async function apiDownloadText(path: string, filename: string): Promise<void> {
+  let content: string;
+  if (isTauriRuntime()) {
+    const raw = await invoke<any>('api_request', { method: 'GET', path, body: null });
+    content = typeof raw === 'string' ? raw : JSON.stringify(raw);
+  } else {
+    const headers: Record<string, string> = {};
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    const res = await fetch(`${apiBaseUrl}${path}`, { headers });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    content = await res.text();
+  }
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 export function formatTHB(amount: number) {
   return new Intl.NumberFormat('th-TH', {
     style: 'currency',

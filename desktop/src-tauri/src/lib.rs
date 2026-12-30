@@ -141,5 +141,5 @@ pub fn run() {
             api_request
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Grand Aurora Front Desk Tauri app");
+        .expect("error while running BFhotel Front Desk Tauri app");
 }
