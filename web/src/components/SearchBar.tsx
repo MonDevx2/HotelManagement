@@ -24,7 +24,7 @@ export default function SearchBar() {
   return (
     <form
       onSubmit={handleSubmit}
-      className="mx-auto -mt-12 grid max-w-5xl grid-cols-1 gap-4 rounded-2xl border border-gold-400/20 bg-white p-5 shadow-2xl md:grid-cols-4 md:items-end"
+      className="mx-auto -mt-14 grid max-w-5xl grid-cols-1 gap-4 rounded-3xl border border-gold-400/25 bg-white/95 p-6 shadow-[0_24px_60px_-20px_rgba(11,19,36,0.28)] ring-1 ring-white backdrop-blur md:grid-cols-4 md:items-end"
     >
       <div>
         <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600">

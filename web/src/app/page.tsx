@@ -73,28 +73,29 @@ export default async function HomePage() {
 
         <div className="mt-10 grid gap-7 md:grid-cols-2 lg:grid-cols-3">
           {roomTypes.slice(0, 3).map((rt) => (
-            <div key={rt.id} className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-xl">
-              <div className="relative h-56 overflow-hidden">
+            <div key={rt.id} className="luxury-card group overflow-hidden">
+              <div className="relative h-60 overflow-hidden">
                 <img
                   src={rt.imageUrl}
                   alt={rt.name}
-                  className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                  className="h-full w-full object-cover transition duration-700 group-hover:scale-105"
                 />
-                <span className="absolute right-3 top-3 rounded-full bg-navy-900/90 px-3 py-1 text-xs font-semibold text-gold-400">
+                <div className="absolute inset-0 bg-gradient-to-t from-navy-950/40 via-transparent to-transparent" />
+                <span className="absolute right-3.5 top-3.5 rounded-full border border-gold-400/40 bg-navy-900/85 px-3 py-1 text-xs font-bold tracking-wider text-gold-400 backdrop-blur">
                   {rt.code}
                 </span>
               </div>
               <div className="p-6">
-                <div className="text-xs font-medium text-slate-400">{rt.nameEn}</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{rt.nameEn}</div>
                 <h3 className="mt-0.5 text-lg font-bold text-navy-900">{rt.name}</h3>
-                <p className="mt-2 line-clamp-2 text-sm text-slate-600">{rt.description}</p>
+                <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-600">{rt.description}</p>
                 <div className="mt-4 flex items-center gap-4 text-xs text-slate-500">
                   <span className="flex items-center gap-1"><Maximize2 className="h-3.5 w-3.5 text-gold-500" /> {rt.sizeSqm} ตร.ม.</span>
                   <span className="flex items-center gap-1"><Users className="h-3.5 w-3.5 text-gold-500" /> ผู้ใหญ่ {rt.maxAdults} ท่าน</span>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {parseAmenities(rt.amenitiesJson).slice(0, 3).map((a) => (
-                    <span key={a} className="rounded-md bg-gold-50 px-2 py-0.5 text-[11px] font-medium text-gold-600">
+                    <span key={a} className="rounded-full border border-gold-400/20 bg-gold-50 px-2.5 py-0.5 text-[11px] font-medium text-gold-600">
                       {a}
                     </span>
                   ))}
@@ -106,7 +107,7 @@ export default async function HomePage() {
                   </div>
                   <Link
                     href={`/book?roomTypeId=${rt.id}`}
-                    className="rounded-full bg-navy-900 px-4 py-2 text-xs font-semibold text-gold-400 transition hover:bg-navy-800"
+                    className="rounded-full bg-navy-900 px-5 py-2 text-xs font-bold text-gold-400 shadow-sm transition hover:bg-navy-800 hover:shadow-md"
                   >
                     จองห้องนี้
                   </Link>

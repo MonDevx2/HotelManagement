@@ -3,6 +3,7 @@ package com.grandaurora.hotel.controller;
 import com.grandaurora.hotel.domain.Guest;
 import com.grandaurora.hotel.repository.GuestRepository;
 import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -10,6 +11,7 @@ import java.util.NoSuchElementException;
 
 @RestController
 @RequestMapping("/api/v1/guests")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
 public class GuestController {
     private final GuestRepository guestRepo;
 

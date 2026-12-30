@@ -6,6 +6,7 @@ import com.grandaurora.hotel.repository.MaintenanceTicketRepository;
 import com.grandaurora.hotel.repository.PaymentRepository;
 import com.grandaurora.hotel.repository.ReservationRepository;
 import com.grandaurora.hotel.repository.RoomRepository;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,6 +20,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/dashboard")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST','HOUSEKEEPING')")
 public class DashboardController {
     private final RoomRepository roomRepo;
     private final ReservationRepository reservationRepo;

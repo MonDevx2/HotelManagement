@@ -19,7 +19,7 @@ const config: Config = {
         },
       },
       fontFamily: {
-        sans: ['var(--font-noto-thai)', 'system-ui', 'sans-serif'],
+        sans: ['"LINE Seed Sans TH"', 'system-ui', '-apple-system', 'sans-serif'],
       },
     },
   },

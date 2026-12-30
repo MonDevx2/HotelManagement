@@ -2,11 +2,67 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: 'LINE Seed Sans TH';
+  src: url('/fonts/LINESeedSansTH_W_Th.woff2') format('woff2');
+  font-weight: 100 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'LINE Seed Sans TH';
+  src: url('/fonts/LINESeedSansTH_W_Rg.woff2') format('woff2');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'LINE Seed Sans TH';
+  src: url('/fonts/LINESeedSansTH_W_Bd.woff2') format('woff2');
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'LINE Seed Sans TH';
+  src: url('/fonts/LINESeedSansTH_W_XBd.woff2') format('woff2');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'LINE Seed Sans TH';
+  src: url('/fonts/LINESeedSansTH_W_He.woff2') format('woff2');
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 html {
   scroll-behavior: smooth;
+  font-family: 'LINE Seed Sans TH', system-ui, -apple-system, sans-serif;
 }
 
 body {
-  background-color: #faf9f6;
+  font-family: 'LINE Seed Sans TH', system-ui, -apple-system, sans-serif;
+  background: radial-gradient(circle at top right, #fdf8ec 0%, #faf9f6 42%, #f4f2ec 100%);
   color: #14213d;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.luxury-card {
+  @apply rounded-3xl border border-slate-200/70 bg-white/95 shadow-[0_12px_36px_-18px_rgba(11,19,36,0.18)] backdrop-blur transition duration-300;
+}
+
+.luxury-card:hover {
+  @apply -translate-y-0.5 shadow-[0_20px_48px_-20px_rgba(11,19,36,0.24)];
+}
+
+.gold-btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-gold-400 via-[#e2be52] to-gold-500 font-bold text-navy-950 shadow-[0_10px_24px_-10px_rgba(212,175,55,0.7)] transition hover:brightness-105 active:scale-[0.99];
 }

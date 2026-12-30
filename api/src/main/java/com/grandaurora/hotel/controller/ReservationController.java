@@ -8,6 +8,7 @@ import com.grandaurora.hotel.service.ReservationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -84,6 +85,7 @@ public class ReservationController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
     public List<Reservation> list(@RequestParam(required = false) Enums.ReservationStatus status) {
         if (status != null) {
             return reservationRepo.findByStatusOrderByCheckInDateAsc(status);
@@ -92,6 +94,7 @@ public class ReservationController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
     public Map<String, Object> get(@PathVariable Long id) {
         Reservation res = reservationRepo.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("ไม่พบรายการจอง"));
@@ -99,6 +102,7 @@ public class ReservationController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
     public Reservation createStaffBooking(@Valid @RequestBody BookingRequest req) {
         return reservationService.createReservation(
                 req.roomTypeId(), req.roomId(), req.checkInDate(), req.checkOutDate(),
@@ -111,21 +115,25 @@ public class ReservationController {
     }
 
     @PostMapping("/{id}/check-in")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
     public Reservation checkIn(@PathVariable Long id, @RequestBody(required = false) CheckInRequest req) {
         return reservationService.checkIn(id, req != null ? req.roomId() : null);
     }
 
     @PostMapping("/{id}/check-out")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
     public Reservation checkOut(@PathVariable Long id) {
         return reservationService.checkOut(id);
     }
 
     @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
     public Reservation cancel(@PathVariable Long id) {
         return reservationService.cancel(id);
     }
 
     @PostMapping("/{id}/charges")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
     public ReservationCharge addCharge(@PathVariable Long id, @Valid @RequestBody ChargeRequest req) {
         return reservationService.addCharge(id, req.category(), req.description(),
                 Math.max(1, req.quantity()), req.unitPrice(), null);

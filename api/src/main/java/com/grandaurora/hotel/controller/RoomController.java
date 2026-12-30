@@ -10,6 +10,7 @@ import com.grandaurora.hotel.repository.RoomTypeRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -33,11 +34,13 @@ public class RoomController {
     public record HousekeepingRequest(@NotNull Enums.HousekeepingStatus housekeepingStatus, String note) {}
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST','HOUSEKEEPING')")
     public List<Room> list() {
         return roomRepo.findByActiveTrueOrderByFloorAscRoomNumberAsc();
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
     public Room create(@Valid @RequestBody CreateRoomRequest req) {
         RoomType rt = roomTypeRepo.findById(req.roomTypeId())
                 .orElseThrow(() -> new NoSuchElementException("ไม่พบประเภทห้องพัก"));
@@ -50,6 +53,7 @@ public class RoomController {
     }
 
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
     public Room updateStatus(@PathVariable Long id, @Valid @RequestBody StatusRequest req) {
         Room r = roomRepo.findById(id).orElseThrow(() -> new NoSuchElementException("ไม่พบห้องพัก"));
         r.setStatus(req.status());
@@ -58,6 +62,7 @@ public class RoomController {
     }
 
     @PatchMapping("/{id}/housekeeping")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST','HOUSEKEEPING')")
     public Room updateHousekeeping(@PathVariable Long id, @Valid @RequestBody HousekeepingRequest req) {
         Room r = roomRepo.findById(id).orElseThrow(() -> new NoSuchElementException("ไม่พบห้องพัก"));
         String prev = r.getHousekeepingStatus().name();

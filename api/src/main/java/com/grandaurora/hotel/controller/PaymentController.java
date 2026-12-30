@@ -6,6 +6,7 @@ import com.grandaurora.hotel.repository.PaymentRepository;
 import com.grandaurora.hotel.service.ReservationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -13,6 +14,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/payments")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
 public class PaymentController {
     private final PaymentRepository paymentRepo;
     private final ReservationService reservationService;

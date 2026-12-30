@@ -2,11 +2,13 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { CheckCircle2, Calendar, Users, Loader2, AlertCircle, Printer } from 'lucide-react';
+import { CheckCircle2, Calendar, Users, Loader2, AlertCircle, Printer, ShieldCheck } from 'lucide-react';
 import {
   fetchRoomTypes,
+  checkAvailability,
   createPublicBooking,
   formatTHB,
+  AvailabilityItem,
   RoomType,
 } from '@/lib/api';
 
@@ -24,6 +26,10 @@ function BookingContent() {
   const [checkOut, setCheckOut] = useState(params.get('checkOut') || todayPlus(2));
   const [adults, setAdults] = useState(Number(params.get('guests')) || 2);
   const [children, setChildren] = useState(0);
+
+  const [availability, setAvailability] = useState<Record<number, AvailabilityItem>>({});
+  const [availLoading, setAvailLoading] = useState(false);
+  const [availChecked, setAvailChecked] = useState(false);
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -45,17 +51,57 @@ function BookingContent() {
     });
   }, [params]);
 
+  // Live availability check whenever dates or guest count change
+  useEffect(() => {
+    if (!checkIn || !checkOut || checkOut <= checkIn) {
+      setAvailability({});
+      setAvailChecked(false);
+      return;
+    }
+    let cancelled = false;
+    setAvailLoading(true);
+    checkAvailability(checkIn, checkOut, Math.max(1, adults + children))
+      .then((items) => {
+        if (cancelled) return;
+        const map: Record<number, AvailabilityItem> = {};
+        items.forEach((it) => { map[it.roomType.id] = it; });
+        setAvailability(map);
+        setAvailChecked(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAvailability({});
+        setAvailChecked(false);
+      })
+      .finally(() => {
+        if (!cancelled) setAvailLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [checkIn, checkOut, adults, children]);
+
   const selectedRoom = roomTypes.find((r) => r.id === roomTypeId) || roomTypes[0];
-  const nights = Math.max(
+  const selectedAvail = selectedRoom ? availability[selectedRoom.id] : undefined;
+  const isSoldOut = availChecked && (!selectedAvail || selectedAvail.availableRooms <= 0);
+  const dateInvalid = !checkIn || !checkOut || checkOut <= checkIn;
+
+  const nights = selectedAvail?.nights ?? Math.max(
     1,
     Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / (1000 * 60 * 60 * 24)) || 1
   );
-  const subtotal = selectedRoom ? selectedRoom.basePrice * nights : 0;
-  const tax = Math.round(subtotal * 0.07 * 100) / 100;
-  const total = subtotal + tax;
+  const subtotal = selectedAvail?.roomSubtotal ?? (selectedRoom ? selectedRoom.basePrice * nights : 0);
+  const tax = selectedAvail?.taxAmount ?? Math.round(subtotal * 0.07 * 100) / 100;
+  const total = selectedAvail?.totalEstimate ?? (subtotal + tax);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (dateInvalid) {
+      setError('วันที่เช็คเอาท์ต้องมากกว่าวันที่เช็คอิน');
+      return;
+    }
+    if (isSoldOut) {
+      setError('ห้องพักประเภทนี้เต็มในช่วงวันที่เลือก กรุณาเลือกห้องประเภทอื่นหรือเปลี่ยนวันเข้าพัก');
+      return;
+    }
     setError('');
     setSubmitting(true);
     try {
@@ -75,7 +121,7 @@ function BookingContent() {
       });
       setConfirmation(result);
     } catch (err: any) {
-      setError(err.message || 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ API ได้ กรุณาตรวจสอบว่า Spring Boot API เปิดอยู่');
+      setError(err.message || 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ API ได้ กรุณาตรวจสอบว่า Spring Boot 4 API เปิดอยู่');
     } finally {
       setSubmitting(false);
     }
@@ -124,7 +170,21 @@ function BookingContent() {
 
       <div className="grid gap-8 lg:grid-cols-12">
         <form onSubmit={handleSubmit} className="space-y-6 rounded-2xl border border-slate-200 bg-white p-7 shadow-sm lg:col-span-8">
-          <h2 className="text-lg font-bold text-navy-900">1. เลือกห้องพักและวันที่เข้าพัก</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-navy-900">1. เลือกห้องพักและวันที่เข้าพัก</h2>
+            {availLoading ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> กำลังตรวจสอบห้องว่าง...
+              </span>
+            ) : availChecked ? (
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                isSoldOut ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'
+              }`}>
+                {isSoldOut ? <AlertCircle className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                {isSoldOut ? 'เต็มแล้วในช่วงวันที่เลือก' : `เช็คสดแล้ว: ว่าง ${selectedAvail?.availableRooms} ห้อง`}
+              </span>
+            ) : null}
+          </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
@@ -134,11 +194,19 @@ function BookingContent() {
                 onChange={(e) => setRoomTypeId(Number(e.target.value))}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-gold-400"
               >
-                {roomTypes.map((rt) => (
-                  <option key={rt.id} value={rt.id}>
-                    {rt.name} ({rt.code}) — {formatTHB(rt.basePrice)} / คืน
-                  </option>
-                ))}
+                {roomTypes.map((rt) => {
+                  const av = availability[rt.id];
+                  const tag = availChecked
+                    ? av && av.availableRooms > 0
+                      ? ` — ว่าง ${av.availableRooms} ห้อง`
+                      : ' — เต็มแล้ว'
+                    : '';
+                  return (
+                    <option key={rt.id} value={rt.id}>
+                      {rt.name} ({rt.code}) — {formatTHB(rt.basePrice)} / คืน{tag}
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <div>
@@ -212,11 +280,11 @@ function BookingContent() {
 
           <button
             type="submit"
-            disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 py-3.5 text-sm font-semibold text-gold-400 transition hover:bg-navy-800 disabled:opacity-60"
+            disabled={submitting || isSoldOut || dateInvalid}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 py-3.5 text-sm font-semibold text-gold-400 transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            ยืนยันการจองห้องพัก ({formatTHB(total)})
+            {isSoldOut ? 'ห้องเต็มในช่วงวันที่เลือก' : `ยืนยันการจองห้องพัก (${formatTHB(total)})`}
           </button>
         </form>
 
@@ -229,6 +297,11 @@ function BookingContent() {
             <div className="p-6">
               <div className="text-xs font-semibold uppercase tracking-wider text-gold-600">สรุปค่าใช้จ่าย</div>
               <h3 className="mt-1 text-lg font-bold text-navy-900">{selectedRoom?.name}</h3>
+              {availChecked && selectedAvail && (
+                <div className="mt-2 inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                  เหลือว่าง {selectedAvail.availableRooms} / {selectedAvail.totalRooms} ห้อง
+                </div>
+              )}
               <div className="mt-4 space-y-2.5 border-t border-slate-100 pt-4 text-sm">
                 <div className="flex justify-between text-slate-600">
                   <span>ราคาต่อคืน</span>
