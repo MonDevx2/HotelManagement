@@ -31,3 +31,18 @@ build/
 .vscode/
 hotelsystem/
 /bin/
+
+### Node / Next.js / Vite ###
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+.env*.local
+*.log
+
+### Rust / Tauri ###
+desktop/src-tauri/target/
+.DS_Store
+
