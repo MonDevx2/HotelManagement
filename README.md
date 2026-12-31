@@ -1,44 +1,240 @@
 # BFhotel Management System
 
-ระบบบริหารจัดการโรงแรมสมัยใหม่แบบ Full-Stack Monorepo ใช้ฟอนต์ **LINE Seed Sans TH** ทั้งระบบ:
-- **Customer Web App (`web/`)** — Next.js 15 + React 19 + TypeScript + Tailwind CSS (รองรับ 2 ภาษา **TH/EN**, เช็คห้องว่างเรียลไทม์, ราคาฤดูกาล & โค้ดส่วนลด, **PromptPay QR + แนบสลิป**, ตรวจสอบการจอง)
-- **Front Desk Desktop App (`desktop/`)** — **Rust + Tauri v2** + React 19 + Vite (11 โมดูล: ภาพรวม, ผังห้อง 20 ห้อง, เช็คอิน/เช็คเอาท์, Folio & ตัดสต็อกมินิบาร์/พิมพ์ใบเสร็จ, ตรวจสอบสลิป, รายงาน ADR/RevPAR & Night Audit + Export CSV, คลังสินค้า & มินิบาร์, จัดการห้อง/ราคา/โปรโมชัน, แจ้งซ่อม, แจ้งเตือน LINE/Email, พนักงาน & Audit Logs)
-- **Backend REST API (`api/`)** — **Spring Boot 4.0.11** (Java 21, Jackson 3, Spring Security 7, Stateless JWT + RBAC `@PreAuthorize`, Pessimistic Lock กันจองซ้ำ, **Flyway 11** Migrations, OpenAPI/Swagger 3)
-- **Database (`database/`)** — โครงสร้าง 3NF 16 ตาราง รองรับ PostgreSQL 16 (Production) และ H2 (Dev/Test)
-- **Docs (`docs/`)** — คู่มือการใช้งาน, เอกสารทางเทคนิค และ PDF รวมหน้าจอจริงครบทุกหน้า
+ระบบบริหารจัดการโรงแรมแบบ Full-Stack: เว็บจองห้องพักสำหรับลูกค้า แอป Front Desk บนเดสก์ท็อป และ REST API
 
-## เอกสารประกอบ
-- [คู่มือการใช้งาน (User Manual)](docs/USER_MANUAL_TH.md)
-- [เอกสารทางเทคนิค (Technical Documentation)](docs/TECHNICAL_DOCS_TH.md)
-- [รวมภาพหน้าจอ UI ทั้งระบบ (BFhotel_UI_Showcase.pdf)](docs/BFhotel_UI_Showcase.pdf)
-- [Database ERD (16 Tables)](database/ERD.md) · [SQL Schema](database/schema.sql)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0.11-6DB33F?logo=springboot&logoColor=white)](api/pom.xml)
+[![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=next.js&logoColor=white)](web/package.json)
+[![Tauri](https://img.shields.io/badge/Rust%20%2B%20Tauri-v2-24C8DB?logo=tauri&logoColor=white)](desktop/src-tauri/Cargo.toml)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql&logoColor=white)](docker-compose.yml)
+[![CodeQL](https://img.shields.io/badge/CodeQL-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows/codeql-analysis.yml)
+[![License](https://img.shields.io/badge/License-ยังไม่กำหนด-lightgrey)](#สัญญาอนุญาต)
 
-## เริ่มต้นใช้งานอย่างรวดเร็ว (Quick Start)
+[ภาพรวม](#ภาพรวม) · [ฟีเจอร์](#ฟีเจอร์หลัก) · [เริ่มต้นใช้งาน](#เริ่มต้นใช้งาน) · [การตั้งค่า](#การตั้งค่า) · [API](#api-โดยสรุป) · [ทดสอบ](#การทดสอบและ-build) · [เอกสาร](#เอกสารประกอบ)
 
-### 1. รันด้วย Docker Compose (PostgreSQL 16 + Spring Boot 4 API + Next.js Web)
+---
+
+## ภาพรวม
+
+BFhotel เป็นระบบจัดการโรงแรมที่แยกเป็น 3 ส่วน ลูกค้าจองห้องและจ่ายเงินผ่านเว็บ พนักงานใช้แอปเดสก์ท็อปทำงานหน้าเคาน์เตอร์ตั้งแต่เช็คอินจนปิดยอดประจำวัน และทั้งสองฝั่งเรียกใช้ REST API ตัวเดียวกัน
+
+ตอนพัฒนา API ใช้ฐานข้อมูล H2 ในหน่วยความจำ จึงรันได้ทันทีโดยไม่ต้องติดตั้งฐานข้อมูล ส่วน production ใช้ PostgreSQL 16 และจัดการ schema ด้วย Flyway ทั้งระบบใช้ฟอนต์ LINE Seed Sans TH
+
+## ภาพตัวอย่าง
+
+| เว็บลูกค้า (English) | Front Desk: ภาพรวม | Front Desk: ผังห้องพัก |
+| :---: | :---: | :---: |
+| ![Web Home](docs/screenshots/web_home_en.png) | ![Desktop Dashboard](docs/screenshots/desktop_dashboard.png) | ![Room Grid](docs/screenshots/desktop_room_grid.png) |
+
+ภาพหน้าจอครบทุกหน้า (20 หน้าจอ) อยู่ใน [docs/BFhotel_UI_Showcase.pdf](docs/BFhotel_UI_Showcase.pdf)
+
+## ฟีเจอร์หลัก
+
+**เว็บลูกค้า (`web/`)**
+- หน้าแรก, รายการห้องพัก, จองห้องออนไลน์ และตรวจสอบการจอง ใช้ได้ 2 ภาษา (TH/EN)
+- เช็คห้องว่างแบบเรียลไทม์ตามช่วงวันเข้าพักและจำนวนผู้เข้าพัก
+- ราคาคำนวณรายคืนตามราคาฤดูกาล หักโค้ดส่วนลด แล้วบวก VAT 7%
+- ชำระเงินด้วย PromptPay QR (มาตรฐาน EMVCo) แล้วแนบสลิปให้พนักงานตรวจสอบ
+- ค้นหาการจองย้อนหลังด้วยรหัสการจอง และชำระเงินภายหลังได้
+
+**แอป Front Desk บนเดสก์ท็อป (`desktop/`, Rust + Tauri v2)** มี 11 โมดูล
+
+
+| โมดูล | รายละเอียด |
+| :--- | :--- |
+| ภาพรวม | Occupancy, ห้องว่าง, เช็คอิน/เช็คเอาท์วันนี้, รายรับ, การจองล่าสุด |
+| ผังห้องพัก | ผัง 20 ห้อง แสดงสถานะห้องและสถานะแม่บ้าน |
+| การจอง / เช็คอิน | จอง Walk-in, เช็คอิน, เช็คเอาท์, ยกเลิก |
+| Folio และมินิบาร์ | ลงค่าใช้จ่ายเพิ่ม ตัดสต็อกมินิบาร์ และพิมพ์ใบเสร็จ |
+| การชำระเงิน | รับชำระ ตรวจสลิป PromptPay แล้วอนุมัติหรือปฏิเสธ |
+| รายงาน และ Night Audit | ADR, RevPAR, Occupancy, ปิดยอดประจำวัน, Export CSV |
+| คลังสินค้า และมินิบาร์ | สต็อก ปรับยอด และประวัติการเคลื่อนไหว |
+| ห้อง / ราคา / โปรโมชัน | จัดการประเภทห้อง ห้อง ราคาฤดูกาล และโค้ดส่วนลด |
+| แจ้งซ่อม | เปิดและติดตามใบแจ้งซ่อม |
+| แจ้งเตือน LINE/Email | ส่งข้อความเตือนแขก และดูประวัติการส่ง |
+| พนักงาน และ Audit | จัดการบัญชีพนักงาน รีเซ็ตรหัสผ่าน และดู Audit Log |
+
+**Backend API (`api/`, Spring Boot 4)**
+- Stateless JWT ร่วมกับ RBAC ระดับเมธอด (`@PreAuthorize`) แยก 4 บทบาท: `ADMIN`, `MANAGER`, `RECEPTIONIST`, `HOUSEKEEPING`
+- กันจองซ้ำ (anti-overbooking) โดยล็อกแถว `RoomType` ด้วย `PESSIMISTIC_WRITE` ภายใน Transaction ก่อนจัดสรรห้อง ถ้าห้องเต็มจะตอบ `409 Conflict`
+- ตัดสต็อกและลง Folio แบบ atomic ใน Transaction เดียว (`POST /inventory/charge-folio`)
+- บันทึก Audit Log ทุกเหตุการณ์สำคัญ เช่น Login, การจอง, เช็คอิน/เอาท์, การชำระเงิน, ตรวจสลิป, แก้ราคา, ปรับสต็อก
+- ส่งแจ้งเตือนผ่าน LINE Notify หรือ Webhook (LINE OA / Mail Relay) และเก็บประวัติลง `notification_logs`
+- จัดการ Schema ด้วย Flyway 11 และมีเอกสาร OpenAPI 3 / Swagger UI
+
+## เทคโนโลยีที่ใช้
+
+| ส่วน | เทคโนโลยี |
+| :--- | :--- |
+| Backend API | Spring Boot 4.0.11, Java 21, Spring Security 7, Spring Data JPA (Hibernate 7), Jackson 3, Flyway 11, springdoc OpenAPI 3 |
+| ฐานข้อมูล | PostgreSQL 16 (Production), H2 `MODE=PostgreSQL` (Dev/Test), 16 ตาราง 3NF |
+| เว็บลูกค้า | Next.js 15, React 19, TypeScript 5.7, Tailwind CSS |
+| Desktop App | Rust, Tauri v2, React 19, Vite, Tailwind CSS |
+| ฟอนต์ | LINE Seed Sans TH (โฮสต์เอง, SIL OFL 1.1) |
+| Infrastructure | Docker Compose (`postgres`, `api`, `web`), GitHub Actions CodeQL |
+
+## โครงสร้างโปรเจค
+
+```mermaid
+flowchart LR
+  Guest["ลูกค้า (Browser)"] --> Web["Next.js 15 Web<br/>TH/EN · PromptPay QR<br/>:3000"]
+  Staff["พนักงาน Front Desk"] --> Desk["Rust + Tauri v2 Desktop<br/>React 19 + Vite<br/>reqwest IPC Bridge"]
+  Web -->|REST JSON| Api["Spring Boot 4.0.11 API<br/>Java 21 · Security 7 · JWT/RBAC<br/>:8080"]
+  Desk -->|Bearer JWT| Api
+  Api -->|JPA / Hibernate 7| H2[("H2 In-Memory<br/>Dev / Test")]
+  Api -.->|profile: postgres| Pg[("PostgreSQL 16<br/>Flyway")]
+  Api -.-> Notify["LINE Notify / Webhook"]
+```
+
+```text
+HotelManagement/
+├── api/                    # Spring Boot 4 REST API
+│   └── src/main/
+│       ├── java/com/bfhotel/hotel/  # config, controller, domain, repository, security, service, util
+│       └── resources/
+│           ├── application.yml
+│           └── db/migration/   # V1__init_schema.sql, V2__business_features.sql
+├── web/                    # Next.js 15 เว็บลูกค้า
+│   └── src/
+│       ├── app/            # / , /rooms , /book , /lookup
+│       ├── components/     # Navbar, SearchBar, RoomsView, PromptPayBox, Footer
+│       └── lib/            # api.ts, i18n.tsx (TH/EN)
+├── desktop/                # Rust + Tauri v2 Front Desk
+│   ├── src/                # App.tsx + components (Reports, Inventory, RoomRateSetup, StaffAudit, Notifications)
+│   └── src-tauri/          # Cargo.toml, lib.rs, main.rs, tauri.conf.json
+├── database/               # schema.sql, seed.sql, ERD.md
+├── docs/                   # คู่มือผู้ใช้, เอกสารเทคนิค, PDF และ screenshots
+├── src/ , pom.xml          # เวอร์ชันเดิม (Kotlin + Spring Boot 2.2 + Thymeleaf) เก็บไว้อ้างอิง
+└── docker-compose.yml
+```
+
+**ฐานข้อมูล (16 ตาราง)**
+
+`roles`, `users`, `room_types`, `rooms`, `guests`, `reservations`, `reservation_charges`, `payments`, `maintenance_tickets`, `housekeeping_logs`, `audit_logs`, `promotions`, `seasonal_rates`, `inventory_items`, `stock_movements`, `notification_logs`
+
+## เริ่มต้นใช้งาน
+
+### สิ่งที่ต้องมี
+- Docker และ Docker Compose v2
+- JDK 21, Maven, Node.js 20 ขึ้นไป และ Rust (stable) ถ้าจะรันแบบแยกบริการ
+
+### ติดตั้งและรัน
+
+**วิธีที่ 1: รันทั้งระบบด้วย Docker Compose**
 ```bash
 docker compose up --build
 ```
+ได้ PostgreSQL 16, API และเว็บลูกค้า พร้อมกันในคำสั่งเดียว
 
-### 2. รันแยกทีละบริการ (Local Dev)
+**วิธีที่ 2: รันแยกทีละบริการ**
 ```bash
-# Backend API (Spring Boot 4 + Flyway — พอร์ต 8080, Swagger: /swagger-ui.html)
+# Backend API (H2 in-memory + Flyway) → http://localhost:8080
 cd api && mvn spring-boot:run
 
-# Customer Website (Next.js 15 — พอร์ต 3000)
+# เว็บลูกค้า → http://localhost:3000
 cd web && npm install && npm run dev
 
-# Front Desk Desktop App (Rust + Tauri v2)
+# แอป Front Desk บนเดสก์ท็อป
 cd desktop && npm install && npm run tauri:dev
 ```
 
-## บัญชีพนักงานทดสอบ
-- `admin` / `admin123` (ผู้ดูแลระบบ)
-- `manager` / `manager123` (ผู้จัดการโรงแรม)
-- `frontdesk` / `front123` (พนักงานต้อนรับ)
-- `housekeeping` / `house123` (แม่บ้าน/ช่าง/คลังมินิบาร์)
+| บริการ | URL |
+| :--- | :--- |
+| เว็บลูกค้า | `http://localhost:3000` |
+| REST API | `http://localhost:8080/api/v1` |
+| Swagger UI | `http://localhost:8080/swagger-ui.html` |
+| H2 Console (เฉพาะโหมด Dev) | `http://localhost:8080/h2-console` |
 
-## โค้ดส่วนลดตัวอย่าง
-- `WELCOME10` — ลด 10% (ขั้นต่ำ 1 คืน)
-- `BF500` — ลด ฿500 (ขั้นต่ำ 2 คืน)
-- `LONGSTAY20` — ลด 20% (ขั้นต่ำ 3 คืน)
+### บัญชีทดสอบ
+
+| Username | Password | บทบาท |
+| :--- | :--- | :--- |
+| `admin` | `admin123` | ผู้ดูแลระบบ (`ADMIN`) |
+| `manager` | `manager123` | ผู้จัดการโรงแรม (`MANAGER`) |
+| `frontdesk` | `front123` | พนักงานต้อนรับ (`RECEPTIONIST`) |
+| `housekeeping` | `house123` | แม่บ้าน/ช่าง/คลังมินิบาร์ (`HOUSEKEEPING`) |
+
+**โค้ดส่วนลดตัวอย่าง**
+
+| โค้ด | ส่วนลด | เงื่อนไข |
+| :--- | :--- | :--- |
+| `WELCOME10` | ลด 10% | ขั้นต่ำ 1 คืน |
+| `BF500` | ลด ฿500 | ขั้นต่ำ 2 คืน |
+| `LONGSTAY20` | ลด 20% | ขั้นต่ำ 3 คืน |
+
+> บัญชีและโค้ดเหล่านี้มาจากข้อมูลตัวอย่าง ใช้สำหรับทดสอบเท่านั้น
+
+## การตั้งค่า
+
+| ตัวแปร | ค่าเริ่มต้น | คำอธิบาย |
+| :--- | :--- | :--- |
+| `SPRING_PROFILES_ACTIVE` | *(ว่าง = H2)* | ใช้ `postgres` เมื่อเชื่อม PostgreSQL |
+| `DB_URL` | `jdbc:h2:mem:hoteldb;MODE=PostgreSQL;...` | JDBC URL ของฐานข้อมูล |
+| `DB_USERNAME` / `DB_PASSWORD` | `sa` / *(ว่าง)* | บัญชีฐานข้อมูล |
+| `JWT_SECRET` | *(ค่าสำหรับ Dev)* | คีย์เซ็น JWT ต้องเปลี่ยนใน Production |
+| `JWT_EXPIRATION_MS` | `86400000` | อายุ Token (24 ชั่วโมง) |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...,app://.` | Origin ที่อนุญาต (รวม Tauri) |
+| `PROMPTPAY_ID` | `0811111111` | เบอร์หรือเลขบัตร PromptPay สำหรับสร้าง QR |
+| `LINE_NOTIFY_TOKEN` | *(ว่าง)* | ถ้าตั้งค่าไว้ ระบบจะส่งแจ้งเตือนเข้า LINE Notify |
+| `NOTIFICATION_WEBHOOK_URL` | *(ว่าง)* | ถ้าตั้งค่าไว้ ระบบจะส่ง JSON เข้า Webhook |
+| `H2_CONSOLE` | `true` | เปิดหรือปิด H2 Console |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8080` | ที่อยู่ API สำหรับเว็บลูกค้า |
+
+## API โดยสรุป
+
+Base URL: `http://localhost:8080/api/v1`
+
+| กลุ่ม | Endpoints หลัก | สิทธิ์ |
+| :--- | :--- | :--- |
+| Public และ Auth | `GET /health`, `POST /auth/login`, `GET /auth/me`, `POST /auth/change-password` | Public / Authenticated |
+| ห้องและราคา | `GET /room-types`, `GET /availability`, `GET /pricing/quote`, `GET /promotions/validate` | Public |
+| จองและชำระเงิน (ลูกค้า) | `POST /reservations/public`, `GET /reservations/lookup`, `GET /payments/promptpay-qr`, `POST /payments/public-slip` | Public |
+| ตั้งค่าห้องและราคา | `POST/PUT/DELETE /room-types`, `POST/PUT /rooms`, `GET/POST/PUT/DELETE /promotions`, `GET/POST/DELETE /seasonal-rates` | ADMIN / MANAGER |
+| งาน Front Desk | `GET/POST /reservations`, `POST /reservations/{id}/check-in`, `check-out`, `cancel`, `charges`, `GET/POST/PUT /guests` | ADMIN / MANAGER / RECEPTIONIST |
+| การชำระเงินและสลิป | `GET/POST /payments`, `PATCH /payments/{id}/verify`, `PATCH /payments/{id}/reject` | ADMIN / MANAGER / RECEPTIONIST |
+| รายงาน | `GET /reports/overview`, `GET /reports/night-audit`, `GET /reports/export/csv` | ADMIN / MANAGER / RECEPTIONIST |
+| คลังและมินิบาร์ | `GET /inventory`, `GET /inventory/movements`, `POST /inventory`, `POST /inventory/{id}/adjust`, `POST /inventory/charge-folio` | พนักงาน |
+| แจ้งซ่อมและแม่บ้าน | `/maintenance`, `PATCH /rooms/{id}/housekeeping` | พนักงาน |
+| แจ้งเตือน | `GET /notifications`, `POST /notifications/reminder/{reservationId}` | ADMIN / MANAGER / RECEPTIONIST |
+| พนักงานและ Audit | `GET /users`, `GET /users/roles`, `POST/PATCH /users`, `POST /users/{id}/reset-password`, `GET /audit-logs` | ADMIN / MANAGER |
+
+รายละเอียดเต็มดูได้ที่ Swagger UI และ [docs/TECHNICAL_DOCS_TH.md](docs/TECHNICAL_DOCS_TH.md)
+
+## การทดสอบและ Build
+
+```bash
+# Spring Boot API: รันเทสต์แล้วแพ็กเป็น JAR
+cd api && mvn test -B && mvn package -DskipTests -B
+
+# เว็บลูกค้า: Production build
+cd web && npm install && npm run build
+
+# Desktop App: build หน้าบ้าน และตรวจโค้ด Rust
+cd desktop && npm install && npm run build
+cd src-tauri && cargo check
+```
+
+GitHub Actions รัน CodeQL สแกนโค้ดทุกครั้งที่ push ก่อนขึ้น production ให้เปลี่ยน `JWT_SECRET` และรหัสผ่านบัญชีทดสอบ ปิด `H2_CONSOLE` และจำกัด `CORS_ALLOWED_ORIGINS` ให้เหลือเฉพาะโดเมนที่ใช้จริง
+
+## เอกสารประกอบ
+
+| เอกสาร | Markdown | PDF |
+| :--- | :--- | :--- |
+| ภาพรวมโปรเจค | [README.md](README.md) | [BFhotel-README-TH.pdf](docs/BFhotel-README-TH.pdf) |
+| คู่มือผู้ใช้ | [USER_MANUAL_TH.md](docs/USER_MANUAL_TH.md) | — |
+| เอกสารเทคนิค | [TECHNICAL_DOCS_TH.md](docs/TECHNICAL_DOCS_TH.md) | — |
+| ภาพหน้าจอทั้งระบบ (20 หน้าจอ) | — | [BFhotel_UI_Showcase.pdf](docs/BFhotel_UI_Showcase.pdf) |
+| ฐานข้อมูล | [ERD.md](database/ERD.md) · [schema.sql](database/schema.sql) | — |
+| ความปลอดภัย | [SECURITY.md](SECURITY.md) | — |
+| API แบบโต้ตอบ | Swagger UI | `http://localhost:8080/swagger-ui.html` |
+
+## ประวัติเวอร์ชัน
+
+| เวอร์ชัน | การเปลี่ยนแปลงหลัก |
+| :--- | :--- |
+| ปัจจุบัน | Flyway, กันจองซ้ำด้วย Pessimistic Lock, PromptPay QR และสลิป, ราคาตามฤดูกาลและโปรโมชัน, รายงานและ Night Audit, คลังมินิบาร์, เว็บ TH/EN, RBAC, Audit Log, แจ้งเตือน |
+| ก่อนหน้า | RBAC, เช็คห้องว่างแบบสด, Folio และใบเสร็จ, หน้าแจ้งซ่อม, ฟอนต์ LINE Seed Sans TH |
+| เดิม | Kotlin + Spring Boot 2.2 + Thymeleaf (โค้ดอยู่ที่ `src/` และ `pom.xml` ชั้นนอก) |
+
+## สัญญาอนุญาต
+
+โปรเจคนี้ยังไม่ได้ระบุสัญญาอนุญาตของโค้ด หากต้องการนำไปใช้ต่อ กรุณาติดต่อเจ้าของ repository ก่อน ฟอนต์ LINE Seed Sans TH เป็นลิขสิทธิ์ของ LINE Corporation ภายใต้ SIL Open Font License 1.1
