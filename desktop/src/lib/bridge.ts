@@ -51,6 +51,9 @@ export async function setAuthToken(token: string | null) {
   }
 }
 
+/** The message of the error when BF-HRM also wants a code from the person's authenticator app. */
+export const CODE_NEEDED = 'TWO_STEP_CODE_REQUIRED';
+
 async function postLogin(url: string, body: unknown) {
   const res = await fetch(url, {
     method: 'POST',
@@ -58,6 +61,7 @@ async function postLogin(url: string, body: unknown) {
     body: JSON.stringify(body),
   });
   const json = await res.json();
+  if (json.error?.code === CODE_NEEDED) throw new Error(CODE_NEEDED);
   if (!res.ok) throw new Error(json.message || json.error?.message || 'เข้าสู่ระบบไม่สำเร็จ');
   return json;
 }
@@ -75,8 +79,8 @@ export async function usesHrmLogin(): Promise<boolean> {
   return (await apiRequest<{ hrm: boolean }>('GET', '/api/v1/auth/methods')).hrm;
 }
 
-/** Sends the password to BF-HRM only, then gives BFhotel the ticket that comes back. */
-export async function loginWithHrm(email: string, password: string) {
+/** Sends the password and code to BF-HRM only, then gives BFhotel the ticket that comes back. */
+export async function loginWithHrm(email: string, password: string, code?: string) {
   // The API gateway serves BFhotel at /hotel and BF-HRM at /hrm
   if (!apiBaseUrl.endsWith('/hotel')) {
     throw new Error('ที่อยู่เซิร์ฟเวอร์ต้องเป็นที่อยู่ของ API gateway ที่ลงท้ายด้วย /hotel');
@@ -84,9 +88,9 @@ export async function loginWithHrm(email: string, password: string) {
   const hrmUrl = apiBaseUrl.replace(/\/hotel$/, '/hrm');
   let data: any;
   if (isTauriRuntime()) {
-    data = await invoke<any>('api_login_hrm', { hrmUrl, email, password });
+    data = await invoke<any>('api_login_hrm', { hrmUrl, email, password, code });
   } else {
-    const answer = await postLogin(`${hrmUrl}/api/v1/auth/app-login`, { app: 'bfhotel', email, password });
+    const answer = await postLogin(`${hrmUrl}/api/v1/auth/app-login`, { app: 'bfhotel', email, password, code });
     data = await postLogin(`${apiBaseUrl}/api/v1/auth/hrm`, { ticket: answer.data.ticket });
   }
   authToken = data.token;

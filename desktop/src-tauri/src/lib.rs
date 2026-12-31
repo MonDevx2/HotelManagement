@@ -41,6 +41,9 @@ async fn post_login(client: &Client, url: &str, body: &Value) -> Result<Value, S
     if status.is_success() {
         return Ok(json);
     }
+    if json["error"]["code"] == "TWO_STEP_CODE_REQUIRED" {
+        return Err("TWO_STEP_CODE_REQUIRED".into()); // App.tsx asks for the code
+    }
     // BFhotel answers with "message", BF-HRM with "error.message"
     Err(json["message"]
         .as_str()
@@ -96,19 +99,20 @@ async fn api_login(state: State<'_, ApiState>, payload: LoginPayload) -> Result<
     Ok(session)
 }
 
-/// Signs in with a BF-HRM account. The password goes to BF-HRM only; BFhotel gets the ticket.
+/// Signs in with a BF-HRM account. The password and code go to BF-HRM only; BFhotel gets the ticket.
 #[tauri::command]
 async fn api_login_hrm(
     state: State<'_, ApiState>,
     hrm_url: String,
     email: String,
     password: String,
+    code: Option<String>,
 ) -> Result<Value, String> {
     let base = state.base_url.lock().map_err(|e| e.to_string())?.clone();
     let answer = post_login(
         &state.client,
         &format!("{hrm_url}/api/v1/auth/app-login"),
-        &json!({ "app": "bfhotel", "email": email, "password": password }),
+        &json!({ "app": "bfhotel", "email": email, "password": password, "code": code }),
     )
     .await?;
     let session = post_login(

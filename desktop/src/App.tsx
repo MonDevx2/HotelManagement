@@ -31,6 +31,7 @@ import {
   isTauriRuntime,
   login,
   loginWithHrm,
+  CODE_NEEDED,
   setApiBaseUrl,
   setAuthToken,
   setSessionEndedHandler,
@@ -106,6 +107,8 @@ export default function App() {
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState('');
   const [hrmLogin, setHrmLogin] = useState(false);
   const [emergency, setEmergency] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -256,16 +259,26 @@ export default function App() {
       // Asked before every sign-in, so a BF-HRM password is never sent to BFhotel by mistake
       const hrm = await usesHrmLogin();
       setHrmLogin(hrm);
-      const data = hrm && !emergency ? await loginWithHrm(username, password) : await login(username, password);
+      const data =
+        hrm && !emergency
+          ? await loginWithHrm(username, password, needsCode ? code : undefined)
+          : await login(username, password);
       setUser(data.user);
       setPassword('');
+      forgetCode();
       setEmergency(false);
       setTab('dashboard');
     } catch (e: any) {
-      setAuthError(e.message || 'เข้าสู่ระบบไม่สำเร็จ');
+      if (e.message === CODE_NEEDED) setNeedsCode(true);
+      else setAuthError(e.message || 'เข้าสู่ระบบไม่สำเร็จ');
     } finally {
       setAuthLoading(false);
     }
+  }
+
+  function forgetCode() {
+    setNeedsCode(false);
+    setCode('');
   }
 
   async function handleLogout() {
@@ -455,7 +468,8 @@ export default function App() {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 {!hrmLogin ? 'ชื่อผู้ใช้พนักงาน' : emergency ? 'ชื่อผู้ใช้ของบัญชีฉุกเฉิน' : 'อีเมลที่ใช้กับ BF-HRM'}
               </label>
-              <input required autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)}
+              <input required autoComplete="off" value={username}
+                onChange={(e) => { setUsername(e.target.value); forgetCode(); }}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
             </div>
             <div>
@@ -465,6 +479,16 @@ export default function App() {
               <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
             </div>
+            {hrmLogin && !emergency && needsCode && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  รหัส 6 หลักจากแอปยืนยันตัวตน หรือรหัสสำรอง
+                </label>
+                <input required autoFocus autoComplete="one-time-code" maxLength={20} value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </div>
+            )}
             {authError && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{authError}</div>}
             <button type="submit" disabled={authLoading}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 py-3 text-sm font-bold text-gold-400 hover:bg-navy-800">
@@ -473,7 +497,7 @@ export default function App() {
           </form>
 
           {hrmLogin && (
-            <button type="button" onClick={() => { setEmergency(!emergency); setUsername(''); setPassword(''); setAuthError(''); }}
+            <button type="button" onClick={() => { setEmergency(!emergency); setUsername(''); setPassword(''); forgetCode(); setAuthError(''); }}
               className="mt-4 w-full text-center text-xs text-slate-500 underline hover:text-navy-900">
               {emergency ? 'กลับไปใช้บัญชี BF-HRM' : 'BF-HRM ใช้งานไม่ได้? เข้าด้วยบัญชีฉุกเฉิน'}
             </button>
