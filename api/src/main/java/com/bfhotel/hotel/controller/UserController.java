@@ -36,14 +36,14 @@ public class UserController {
     public record CreateUserRequest(
             @NotBlank String username,
             @NotBlank @Email String email,
-            @NotBlank @Size(min = 6) String password,
+            @NotBlank @Size(min = 8, max = 72) String password,
             @NotBlank String fullName,
             String phone,
             @NotBlank String roleCode
     ) {}
 
     public record UpdateUserRequest(String fullName, String email, String phone, String roleCode, Boolean active) {}
-    public record ResetPasswordRequest(@NotBlank @Size(min = 6) String newPassword) {}
+    public record ResetPasswordRequest(@NotBlank @Size(min = 8, max = 72) String newPassword) {}
 
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
@@ -83,6 +83,11 @@ public class UserController {
     @PreAuthorize("hasRole('ADMIN')")
     public User update(@PathVariable Long id, @RequestBody UpdateUserRequest req) {
         User u = userRepo.findById(id).orElseThrow(() -> new NoSuchElementException("ไม่พบผู้ใช้งาน"));
+        boolean losesAdmin = Boolean.FALSE.equals(req.active())
+                || (req.roleCode() != null && !req.roleCode().isBlank() && !"ADMIN".equalsIgnoreCase(req.roleCode().trim()));
+        if (losesAdmin && id.equals(auditLogService.currentUserId())) {
+            throw new IllegalStateException("ปิดบัญชีหรือลดสิทธิ์ของตัวเองไม่ได้ ให้ผู้ดูแลระบบคนอื่นทำแทน");
+        }
         if (req.fullName() != null && !req.fullName().isBlank()) u.setFullName(req.fullName().trim());
         if (req.email() != null && !req.email().isBlank()) u.setEmail(req.email().trim());
         if (req.phone() != null) u.setPhone(req.phone());
@@ -91,7 +96,10 @@ public class UserController {
                     .orElseThrow(() -> new NoSuchElementException("ไม่พบบทบาท " + req.roleCode()));
             u.setRole(role);
         }
-        if (req.active() != null) u.setActive(req.active());
+        if (req.active() != null) {
+            if (u.isActive() && !req.active()) u.revokeTokens();
+            u.setActive(req.active());
+        }
         u = userRepo.save(u);
         auditLogService.log("UPDATE_USER", "USER", String.valueOf(u.getId()),
                 "อัปเดตผู้ใช้ " + u.getUsername() + " (active=" + u.isActive() + ")");
@@ -103,6 +111,7 @@ public class UserController {
     public Map<String, Object> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordRequest req) {
         User u = userRepo.findById(id).orElseThrow(() -> new NoSuchElementException("ไม่พบผู้ใช้งาน"));
         u.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        u.revokeTokens();
         userRepo.save(u);
         auditLogService.log("RESET_PASSWORD", "USER", String.valueOf(u.getId()),
                 "รีเซ็ตรหัสผ่านบัญชี " + u.getUsername());

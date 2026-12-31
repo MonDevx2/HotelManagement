@@ -5,9 +5,9 @@ services:
     environment:
       POSTGRES_DB: hotel_db
       POSTGRES_USER: hotel_user
-      POSTGRES_PASSWORD: hotel_pass
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env and fill it in}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -23,9 +23,12 @@ services:
       SPRING_PROFILES_ACTIVE: postgres
       DB_URL: jdbc:postgresql://postgres:5432/hotel_db
       DB_USERNAME: hotel_user
-      DB_PASSWORD: hotel_pass
-      JWT_SECRET: change-this-secret-in-production-to-a-long-random-key-2026
-      PROMPTPAY_ID: "0811111111"
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env and fill it in}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+      PROMPTPAY_ID: ${PROMPTPAY_ID:-0811111111}
     ports:
       - "8080:8080"
     depends_on:

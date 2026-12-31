@@ -11,22 +11,27 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @Service
 public class PricingService {
+    private static final int MAX_NIGHTS = 90;
     private final BigDecimal taxRate;
     private final SeasonalRateRepository seasonalRateRepo;
     private final PromotionRepository promotionRepo;
+    private final Clock clock;
 
     public PricingService(@Value("${app.hotel.tax-rate:0.07}") double taxRate,
                           SeasonalRateRepository seasonalRateRepo,
-                          PromotionRepository promotionRepo) {
+                          PromotionRepository promotionRepo,
+                          Clock clock) {
         this.taxRate = BigDecimal.valueOf(taxRate);
         this.seasonalRateRepo = seasonalRateRepo;
         this.promotionRepo = promotionRepo;
+        this.clock = clock;
     }
 
     public record QuoteResult(
@@ -51,6 +56,9 @@ public class PricingService {
             throw new IllegalArgumentException("วันที่เช็คเอาท์ต้องมากกว่าวันที่เช็คอิน");
         }
         int nights = (int) ChronoUnit.DAYS.between(checkIn, checkOut);
+        if (nights > MAX_NIGHTS) {
+            throw new IllegalArgumentException("จองได้ครั้งละไม่เกิน " + MAX_NIGHTS + " คืน");
+        }
         List<SeasonalRate> activeSeasons = seasonalRateRepo.findByActiveTrueOrderByStartDateAsc();
 
         BigDecimal baseSubtotal = rt.getBasePrice().multiply(BigDecimal.valueOf(nights)).setScale(2, RoundingMode.HALF_UP);
@@ -91,7 +99,7 @@ public class PricingService {
                 promoError = "ไม่พบโค้ดส่วนลด " + trimmed;
             } else {
                 Promotion p = opt.get();
-                LocalDate today = LocalDate.now();
+                LocalDate today = LocalDate.now(clock);
                 if (today.isBefore(p.getValidFrom()) || today.isAfter(p.getValidTo())) {
                     promoError = "โค้ดส่วนลด " + trimmed + " หมดอายุหรือยังไม่เริ่มใช้งาน";
                 } else if (nights < p.getMinNights()) {

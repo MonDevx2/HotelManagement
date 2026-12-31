@@ -10,6 +10,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDate;
+
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -94,11 +96,12 @@ class HotelApiApplicationTests {
         }
         assertTrue(preId > 0);
 
+        LocalDate checkIn = LocalDate.now().plusMonths(6);
         String payload = """
             {
               "roomTypeId": %d,
-              "checkInDate": "2027-06-01",
-              "checkOutDate": "2027-06-03",
+              "checkInDate": "%s",
+              "checkOutDate": "%s",
               "adults": 2,
               "children": 0,
               "firstName": "Test",
@@ -106,7 +109,7 @@ class HotelApiApplicationTests {
               "email": "test@bfhotel.com",
               "phone": "089-999-0001"
             }
-            """.formatted(preId);
+            """.formatted(preId, checkIn, checkIn.plusDays(2));
 
         mockMvc.perform(post("/api/v1/reservations/public").contentType(MediaType.APPLICATION_JSON).content(payload))
                 .andExpect(status().isOk())

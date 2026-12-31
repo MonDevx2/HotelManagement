@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BarChart3, Download, Printer, Moon, RefreshCw } from 'lucide-react';
-import { apiDownloadText, apiRequest, formatTHB } from '../lib/bridge';
+import { apiDownloadText, apiRequest, formatTHB, localDate } from '../lib/bridge';
 
 export default function ReportsTab({ notify }: { notify: (msg: string) => void }) {
-  const today = new Date().toISOString().split('T')[0];
-  const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0];
-  const nextWeek = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
+  const today = localDate();
+  const monthAgo = localDate(-30);
+  const nextWeek = localDate(7);
 
   const [from, setFrom] = useState(monthAgo);
   const [to, setTo] = useState(nextWeek);

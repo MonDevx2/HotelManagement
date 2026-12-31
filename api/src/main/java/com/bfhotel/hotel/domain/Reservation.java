@@ -141,6 +141,8 @@ public class Reservation {
     public void setTotalAmount(BigDecimal totalAmount) { this.totalAmount = totalAmount; }
     public BigDecimal getPaidAmount() { return paidAmount; }
     public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public BigDecimal getBalanceDue() { return totalAmount.subtract(paidAmount).max(BigDecimal.ZERO); }
     public String getSpecialRequests() { return specialRequests; }
     public void setSpecialRequests(String specialRequests) { this.specialRequests = specialRequests; }
     public Long getCreatedBy() { return createdBy; }

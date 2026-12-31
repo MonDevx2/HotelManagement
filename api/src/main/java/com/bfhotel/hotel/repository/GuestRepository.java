@@ -6,7 +6,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface GuestRepository extends JpaRepository<Guest, Long> {
-    Optional<Guest> findFirstByPhoneOrderByIdDesc(String phone);
+    Optional<Guest> findFirstByPhoneAndFirstNameIgnoreCaseAndLastNameIgnoreCaseOrderByIdDesc(
+            String phone, String firstName, String lastName);
     List<Guest> findByFirstNameContainingIgnoreCaseOrLastNameContainingIgnoreCaseOrPhoneContaining(
             String firstName, String lastName, String phone);
 }

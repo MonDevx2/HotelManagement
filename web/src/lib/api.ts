@@ -143,9 +143,8 @@ export async function createPublicBooking(payload: {
   return res.json();
 }
 
-export async function lookupReservation(code: string, phone?: string) {
-  const params = new URLSearchParams({ code });
-  if (phone) params.set('phone', phone);
+export async function lookupReservation(code: string, phone: string) {
+  const params = new URLSearchParams({ code, phone });
   const res = await fetch(`${API_URL}/api/v1/reservations/lookup?${params.toString()}`, {
     cache: 'no-store',
   });

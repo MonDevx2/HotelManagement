@@ -3,8 +3,10 @@ package com.bfhotel.hotel.controller;
 import com.bfhotel.hotel.domain.Enums;
 import com.bfhotel.hotel.domain.Payment;
 import com.bfhotel.hotel.domain.Reservation;
+import com.bfhotel.hotel.domain.ReservationCharge;
 import com.bfhotel.hotel.repository.MaintenanceTicketRepository;
 import com.bfhotel.hotel.repository.PaymentRepository;
+import com.bfhotel.hotel.repository.ReservationChargeRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
 import com.bfhotel.hotel.repository.RoomRepository;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -33,23 +36,29 @@ public class ReportController {
     private final PaymentRepository paymentRepo;
     private final RoomRepository roomRepo;
     private final MaintenanceTicketRepository maintenanceRepo;
+    private final ReservationChargeRepository chargeRepo;
+    private final Clock clock;
 
     public ReportController(ReservationRepository reservationRepo,
                             PaymentRepository paymentRepo,
                             RoomRepository roomRepo,
-                            MaintenanceTicketRepository maintenanceRepo) {
+                            MaintenanceTicketRepository maintenanceRepo,
+                            ReservationChargeRepository chargeRepo,
+                            Clock clock) {
         this.reservationRepo = reservationRepo;
         this.paymentRepo = paymentRepo;
         this.roomRepo = roomRepo;
         this.maintenanceRepo = maintenanceRepo;
+        this.chargeRepo = chargeRepo;
+        this.clock = clock;
     }
 
     @GetMapping("/overview")
     public Map<String, Object> overview(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        LocalDate end = to != null ? to : LocalDate.now().plusDays(7);
-        LocalDate start = from != null ? from : LocalDate.now().minusDays(30);
+        LocalDate end = to != null ? to : LocalDate.now(clock).plusDays(7);
+        LocalDate start = from != null ? from : LocalDate.now(clock).minusDays(30);
         if (end.isBefore(start)) {
             throw new IllegalArgumentException("วันที่สิ้นสุดต้องไม่น้อยกว่าวันที่เริ่มต้น");
         }
@@ -60,7 +69,7 @@ public class ReportController {
                 .filter(r -> r.getStatus() != Enums.ReservationStatus.CANCELLED
                         && r.getStatus() != Enums.ReservationStatus.NO_SHOW
                         && !r.getCheckInDate().isAfter(end)
-                        && !r.getCheckOutDate().isBefore(start))
+                        && nightsWithin(r, start, end) > 0)
                 .toList();
 
         BigDecimal roomRevenue = BigDecimal.ZERO;
@@ -69,16 +78,26 @@ public class ReportController {
         Map<String, BigDecimal> byRoomType = new LinkedHashMap<>();
 
         for (Reservation r : activeBookings) {
-            BigDecimal netRoom = r.getRoomSubtotal().subtract(r.getDiscountAmount()).max(BigDecimal.ZERO);
+            // Only the nights inside the period count, so a long stay is split between the months it covers.
+            long nights = nightsWithin(r, start, end);
+            BigDecimal netRoom = r.getRoomSubtotal().subtract(r.getDiscountAmount()).max(BigDecimal.ZERO)
+                    .multiply(BigDecimal.valueOf(nights))
+                    .divide(BigDecimal.valueOf(Math.max(1, r.getNights())), 2, RoundingMode.HALF_UP);
             roomRevenue = roomRevenue.add(netRoom);
-            extraRevenue = extraRevenue.add(r.getExtraCharges());
-            totalRoomNights += r.getNights();
-            String rtName = r.getRoomType().getName();
-            byRoomType.merge(rtName, r.getTotalAmount(), BigDecimal::add);
+            totalRoomNights += nights;
+            byRoomType.merge(r.getRoomType().getName(), netRoom, BigDecimal::add);
+        }
+
+        ZoneId zone = clock.getZone();
+        for (ReservationCharge c : chargeRepo.findAll()) {
+            if (isWithin(c.getChargedAt().atZone(zone).toLocalDate(), start, end)) {
+                extraRevenue = extraRevenue.add(c.getAmount());
+            }
         }
 
         List<Payment> completedPayments = paymentRepo.findAll().stream()
-                .filter(p -> p.getStatus() == Enums.PaymentStatus.COMPLETED)
+                .filter(p -> p.getStatus() == Enums.PaymentStatus.COMPLETED
+                        && isWithin(p.getPaidAt().atZone(zone).toLocalDate(), start, end))
                 .toList();
         Map<String, BigDecimal> byPaymentMethod = new LinkedHashMap<>();
         BigDecimal collectedRevenue = BigDecimal.ZERO;
@@ -132,8 +151,8 @@ public class ReportController {
     @GetMapping("/night-audit")
     public Map<String, Object> nightAudit(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        LocalDate target = date != null ? date : LocalDate.now();
-        ZoneId zone = ZoneId.systemDefault();
+        LocalDate target = date != null ? date : LocalDate.now(clock);
+        ZoneId zone = clock.getZone();
 
         List<Reservation> allRes = reservationRepo.findAll();
         long arrivals = allRes.stream().filter(r -> r.getCheckInDate().equals(target)
@@ -177,8 +196,8 @@ public class ReportController {
     public ResponseEntity<byte[]> exportCsv(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        LocalDate end = to != null ? to : LocalDate.now().plusDays(30);
-        LocalDate start = from != null ? from : LocalDate.now().minusDays(30);
+        LocalDate end = to != null ? to : LocalDate.now(clock).plusDays(30);
+        LocalDate start = from != null ? from : LocalDate.now(clock).minusDays(30);
 
         List<Reservation> rows = reservationRepo.findAllByOrderByCreatedAtDesc().stream()
                 .filter(r -> !r.getCheckInDate().isAfter(end) && !r.getCheckOutDate().isBefore(start))
@@ -214,8 +233,20 @@ public class ReportController {
                 .body(bytes);
     }
 
+    private static long nightsWithin(Reservation r, LocalDate start, LocalDate end) {
+        LocalDate first = r.getCheckInDate().isBefore(start) ? start : r.getCheckInDate();
+        LocalDate last = r.getCheckOutDate().isAfter(end) ? end.plusDays(1) : r.getCheckOutDate();
+        return Math.max(0, ChronoUnit.DAYS.between(first, last));
+    }
+
+    private static boolean isWithin(LocalDate date, LocalDate start, LocalDate end) {
+        return !date.isBefore(start) && !date.isAfter(end);
+    }
+
     private String csv(String s) {
         if (s == null) return "";
+        // Guests type some of these values. A leading quote stops Excel from running them as formulas.
+        if (s.length() > 1 && "=+-@\t\r".indexOf(s.charAt(0)) >= 0) s = "'" + s;
         String escaped = s.replace("\"", "\"\"");
         return "\"" + escaped + "\"";
     }

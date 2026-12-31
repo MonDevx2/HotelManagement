@@ -2,7 +2,9 @@ package com.bfhotel.hotel.repository;
 
 import com.bfhotel.hotel.domain.Enums;
 import com.bfhotel.hotel.domain.Reservation;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.time.LocalDate;
@@ -11,6 +13,16 @@ import java.util.Optional;
 
 public interface ReservationRepository extends JpaRepository<Reservation, Long> {
     Optional<Reservation> findByConfirmationCodeIgnoreCase(String code);
+
+    /** Locks the booking, so concurrent payments and charges cannot overwrite each other's totals. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Reservation r WHERE r.id = :id")
+    Optional<Reservation> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Reservation r WHERE UPPER(r.confirmationCode) = UPPER(:code)")
+    Optional<Reservation> findByCodeForUpdate(@Param("code") String code);
+
     List<Reservation> findAllByOrderByCreatedAtDesc();
     List<Reservation> findByStatusOrderByCheckInDateAsc(Enums.ReservationStatus status);
 

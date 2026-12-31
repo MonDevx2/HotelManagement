@@ -1,5 +1,7 @@
 server:
   port: ${SERVER_PORT:8080}
+  # Set to "native" behind a reverse proxy, so rate limits see the visitor's address and not the proxy's
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
 
 spring:
   application:
@@ -21,16 +23,22 @@ spring:
     locations: classpath:db/migration
   h2:
     console:
-      enabled: ${H2_CONSOLE:true}
+      enabled: ${H2_CONSOLE:false}
       path: /h2-console
 
 app:
   jwt:
-    secret: ${JWT_SECRET:bfhotel-secret-key-change-me-in-production-2026-secure}
+    secret: ${JWT_SECRET:}
+    allow-generated-secret: true # dev only; the postgres profile turns it off
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173,app://.}
+  seed:
+    demo: ${SEED_DEMO_DATA:true}
+    admin-username: ${ADMIN_USERNAME:admin}
+    admin-password: ${ADMIN_PASSWORD:}
   hotel:
+    time-zone: ${HOTEL_TIME_ZONE:Asia/Bangkok}
     tax-rate: 0.07
     name: BFhotel
     promptpay-id: ${PROMPTPAY_ID:0811111111}

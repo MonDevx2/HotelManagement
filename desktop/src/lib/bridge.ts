@@ -1,4 +1,13 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+
+// Tauri rejects with a plain string. Turn it into an Error so callers can show err.message.
+async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await tauriInvoke<T>(command, args);
+  } catch (e) {
+    throw e instanceof Error ? e : new Error(String(e));
+  }
+}
 
 declare global {
   interface Window {
@@ -89,6 +98,13 @@ export async function apiDownloadText(path: string, filename: string): Promise<v
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+/** Today plus n days as YYYY-MM-DD in local time. UTC would give yesterday before 07:00 in Thailand. */
+export function localDate(plusDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + plusDays);
+  return d.toLocaleDateString('en-CA');
 }
 
 export function formatTHB(amount: number) {

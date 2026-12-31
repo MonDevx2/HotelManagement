@@ -1,5 +1,7 @@
 package com.bfhotel.hotel.security;
 
+import com.bfhotel.hotel.domain.User;
+import com.bfhotel.hotel.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,9 +19,11 @@ import java.util.Map;
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
+    private final UserRepository userRepo;
 
-    public JwtAuthFilter(JwtService jwtService) {
+    public JwtAuthFilter(JwtService jwtService, UserRepository userRepo) {
         this.jwtService = jwtService;
+        this.userRepo = userRepo;
     }
 
     @Override
@@ -31,13 +35,25 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             String token = header.substring(7).trim();
             Map<String, Object> claims = jwtService.parseAndValidate(token);
             if (claims != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                String username = String.valueOf(claims.get("sub"));
-                String role = String.valueOf(claims.get("role"));
-                var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + role));
-                var auth = new UsernamePasswordAuthenticationToken(username, claims, authorities);
-                SecurityContextHolder.getContext().setAuthentication(auth);
+                User user = currentUser(claims);
+                if (user != null) {
+                    var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().getCode()));
+                    var auth = new UsernamePasswordAuthenticationToken(user.getUsername(), claims, authorities);
+                    SecurityContextHolder.getContext().setAuthentication(auth);
+                }
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    /** The account as it is now: a disabled account or a revoked token gets no access, and the role is the live one. */
+    private User currentUser(Map<String, Object> claims) {
+        if (!(claims.get("uid") instanceof Number uid) || !(claims.get("ver") instanceof Number version)) {
+            return null;
+        }
+        return userRepo.findById(uid.longValue())
+                .filter(User::isActive)
+                .filter(u -> u.getTokenVersion() == version.intValue())
+                .orElse(null);
     }
 }

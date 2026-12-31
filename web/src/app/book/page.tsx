@@ -29,7 +29,8 @@ import PromptPayBox from '@/components/PromptPayBox';
 function todayPlus(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  return d.toISOString().split('T')[0];
+  // Local date, not UTC: before 07:00 in Thailand the UTC date is still yesterday
+  return d.toLocaleDateString('en-CA');
 }
 
 function BookingContent() {
@@ -267,7 +268,7 @@ function BookingContent() {
               <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-600">
                 <Calendar className="h-3.5 w-3.5 text-gold-500" /> {t.checkIn}
               </label>
-              <input type="date" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} required
+              <input type="date" value={checkIn} min={todayPlus(0)} onChange={(e) => setCheckIn(e.target.value)} required
                 className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
             </div>
             <div>
