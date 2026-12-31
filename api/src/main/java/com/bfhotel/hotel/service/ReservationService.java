@@ -4,6 +4,7 @@ import com.bfhotel.hotel.domain.*;
 import com.bfhotel.hotel.repository.*;
 import com.bfhotel.hotel.util.SlipImageValidator;
 import jakarta.persistence.EntityManager;
+import com.bfhotel.hotel.util.PhoneUtil;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -271,6 +272,16 @@ public class ReservationService {
     /** What an online booking pays up front, in whole baht. */
     public static BigDecimal depositFor(BigDecimal total, BookingPolicy policy) {
         return percentOf(total, policy.getDepositPercent(), RoundingMode.UP).setScale(0, RoundingMode.UP).min(total);
+    }
+
+    /** Same answer for a wrong code and a wrong phone, so neither can be guessed on its own. */
+    public static Reservation requirePhone(Optional<Reservation> found, String phone) {
+        String normalized = PhoneUtil.normalize(phone);
+        if (normalized.isEmpty()) {
+            throw new IllegalArgumentException("กรุณากรอกเบอร์โทรศัพท์ที่ใช้จอง");
+        }
+        return found.filter(r -> PhoneUtil.normalize(r.getGuest().getPhone()).equals(normalized))
+                .orElseThrow(() -> new NoSuchElementException("ไม่พบการจองที่ตรงกับรหัสและเบอร์โทรศัพท์นี้"));
     }
 
     @Transactional

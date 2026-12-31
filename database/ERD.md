@@ -1,4 +1,4 @@
-# Entity-Relationship Diagram (ERD) — BFhotel Management System (19 Tables)
+# Entity-Relationship Diagram (ERD) — BFhotel Management System (20 Tables)
 
 ```mermaid
 erDiagram
@@ -20,6 +20,7 @@ erDiagram
     ROOMS ||--o{ HOUSEKEEPING_LOGS : "status_history"
 
     GUESTS ||--o{ RESERVATIONS : "books"
+    RESERVATIONS ||--o{ STAY_GUESTS : "sleeps_in"
     RESERVATIONS ||--o{ RESERVATION_CHARGES : "folio_items"
     RESERVATIONS ||--o{ PAYMENTS : "settled_by"
     RESERVATIONS ||--o{ REFUNDS : "money_returned"
@@ -106,6 +107,22 @@ erDiagram
         timestamp closed_at
         varchar close_reason
         varchar partner_reference UK
+        timestamp online_check_in_at
+        varchar arrival_time
+    }
+
+    STAY_GUESTS {
+        bigint id PK
+        bigint reservation_id FK
+        varchar first_name
+        varchar middle_name
+        varchar last_name
+        varchar gender "M|F"
+        varchar nationality "ISO 3166 alpha-3"
+        varchar id_number
+        date birth_date
+        varchar phone
+        timestamp reported_at
     }
 
     RESERVATION_CHARGES {

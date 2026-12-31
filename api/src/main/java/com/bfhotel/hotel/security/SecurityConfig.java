@@ -65,10 +65,12 @@ public class SecurityConfig {
                         "/api/v1/promotions/validate",
                         "/api/v1/booking-policy",
                         "/api/v1/payments/promptpay-qr",
-                        "/api/v1/reservations/lookup"
+                        "/api/v1/reservations/lookup",
+                        "/api/v1/nationalities"
                 ).permitAll()
                 .requestMatchers(HttpMethod.POST,
                         "/api/v1/reservations/public",
+                        "/api/v1/reservations/online-check-in",
                         "/api/v1/payments/public-slip"
                 ).permitAll()
                 .requestMatchers("/api/v1/partner/**").hasRole("PARTNER")

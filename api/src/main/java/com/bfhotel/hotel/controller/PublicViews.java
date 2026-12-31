@@ -7,6 +7,7 @@ import com.bfhotel.hotel.domain.Refund;
 import com.bfhotel.hotel.domain.Reservation;
 import com.bfhotel.hotel.domain.Room;
 import com.bfhotel.hotel.domain.RoomType;
+import com.bfhotel.hotel.service.StayGuestService;
 import com.bfhotel.hotel.util.PhoneUtil;
 
 import java.math.BigDecimal;
@@ -54,10 +55,11 @@ final class PublicViews {
 
     record RefundView(BigDecimal amount, Enums.RefundStatus status, Instant decidedAt) {}
 
-    record LookupView(ReservationView reservation, BigDecimal balanceDue, List<RefundView> refunds) {
-        static LookupView of(Reservation r, List<Refund> refunds) {
+    record LookupView(ReservationView reservation, BigDecimal balanceDue, List<RefundView> refunds,
+                      StayGuestService.OnlineCheckIn onlineCheckIn) {
+        static LookupView of(Reservation r, List<Refund> refunds, StayGuestService.OnlineCheckIn onlineCheckIn) {
             return new LookupView(ReservationView.of(r), r.getBalanceDue(), refunds.stream()
-                    .map(f -> new RefundView(f.getAmount(), f.getStatus(), f.getDecidedAt())).toList());
+                    .map(f -> new RefundView(f.getAmount(), f.getStatus(), f.getDecidedAt())).toList(), onlineCheckIn);
         }
     }
 

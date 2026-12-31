@@ -36,8 +36,9 @@ BFhotel เป็นระบบจัดการโรงแรมที่แ
 - ชำระเงินด้วย PromptPay QR (มาตรฐาน EMVCo) แล้วแนบสลิปให้พนักงานตรวจสอบ
 - เก็บมัดจำตามเปอร์เซ็นต์ที่โรงแรมตั้ง กันห้องไว้ตามเวลาที่กำหนด และแสดงเงื่อนไขการยกเลิกก่อนจอง
 - ค้นหาการจองย้อนหลังด้วยรหัสการจอง และชำระเงินภายหลังได้
+- เช็คอินล่วงหน้า แขกกรอกข้อมูลผู้เข้าพักทุกคนได้ตั้งแต่ 14 วันก่อนวันเข้าพัก
 
-**แอป Front Desk บนเดสก์ท็อป (`desktop/`, Rust + Tauri v2)** มี 12 โมดูล
+**แอป Front Desk บนเดสก์ท็อป (`desktop/`, Rust + Tauri v2)** มี 13 โมดูล
 
 
 | โมดูล | รายละเอียด |
@@ -45,6 +46,7 @@ BFhotel เป็นระบบจัดการโรงแรมที่แ
 | ภาพรวม | Occupancy, ห้องว่าง, เช็คอิน/เช็คเอาท์วันนี้, รายรับ, การจองล่าสุด |
 | ผังห้องพัก | ผัง 20 ห้อง แสดงสถานะห้องและสถานะแม่บ้าน |
 | การจอง / เช็คอิน | จอง Walk-in, เช็คอิน, เช็คเอาท์, เลื่อนหรือขยายวันพัก, ย้ายห้อง, ยกเลิก, บันทึกลูกค้าไม่มาพัก |
+| แจ้ง ตม. (TM30) | รายชื่อชาวต่างชาติที่เข้าพักแต่ละวัน ไฟล์ Excel สำหรับอัปโหลดที่เว็บไซต์ตรวจคนเข้าเมือง และรายการที่ยังไม่ได้แจ้ง |
 | Folio และมินิบาร์ | ลงค่าใช้จ่ายเพิ่ม ตัดสต็อกมินิบาร์ และพิมพ์ใบเสร็จ |
 | การชำระเงิน | รับชำระ ตรวจสลิป PromptPay แล้วอนุมัติหรือปฏิเสธ |
 | คืนเงิน | ส่งคำขอคืนเงิน ผู้จัดการบันทึกการโอนคืนหรือไม่อนุมัติ |
@@ -68,7 +70,7 @@ BFhotel เป็นระบบจัดการโรงแรมที่แ
 | ส่วน | เทคโนโลยี |
 | :--- | :--- |
 | Backend API | Spring Boot 4.0.11, Java 21, Spring Security 7, Spring Data JPA (Hibernate 7), Jackson 3, Flyway 11, springdoc OpenAPI 3 |
-| ฐานข้อมูล | PostgreSQL 16 (Production), H2 `MODE=PostgreSQL` (Dev/Test), 19 ตาราง 3NF |
+| ฐานข้อมูล | PostgreSQL 16 (Production), H2 `MODE=PostgreSQL` (Dev/Test), 20 ตาราง 3NF |
 | เว็บลูกค้า | Next.js 15, React 19, TypeScript 5.7, Tailwind CSS |
 | Desktop App | Rust, Tauri v2, React 19, Vite, Tailwind CSS |
 | ฟอนต์ | LINE Seed Sans TH (โฮสต์เอง, SIL OFL 1.1) |
@@ -109,9 +111,9 @@ HotelManagement/
 └── docker-compose.yml
 ```
 
-**ฐานข้อมูล (19 ตาราง)**
+**ฐานข้อมูล (20 ตาราง)**
 
-`roles`, `users`, `room_types`, `rooms`, `guests`, `reservations`, `reservation_charges`, `payments`, `maintenance_tickets`, `housekeeping_logs`, `audit_logs`, `promotions`, `seasonal_rates`, `inventory_items`, `stock_movements`, `notification_logs`, `booking_policy`, `refunds`, `stock_adjustment_requests`
+`roles`, `users`, `room_types`, `rooms`, `guests`, `reservations`, `reservation_charges`, `payments`, `maintenance_tickets`, `housekeeping_logs`, `audit_logs`, `promotions`, `seasonal_rates`, `inventory_items`, `stock_movements`, `notification_logs`, `booking_policy`, `refunds`, `stock_adjustment_requests`, `stay_guests`
 
 ## เริ่มต้นใช้งาน
 
@@ -183,6 +185,7 @@ cd desktop && npm install && npm run tauri:dev
 | `HRM_API_URL` / `HRM_SERVICE_KEY` | *(ว่าง)* | ให้พนักงานเข้าแอป Front Desk ด้วยบัญชี BF-HRM ค่าที่สองต้องตรงกับ `BFHOTEL_SERVICE_KEY` ของ BF-HRM |
 | `PARTNER_API_KEY` | *(ว่าง)* | เปิดให้ BF-property ค้นหาและจองห้อง ต้องตรงกับ `BFHOTEL_API_KEY` ของ BF-property และยาวอย่างน้อย 32 ตัว |
 | `HOTEL_NAME`, `HOTEL_ADDRESS`, `HOTEL_PROVINCE`, `HOTEL_PHONE`, `HOTEL_LATITUDE`, `HOTEL_LONGITUDE`, `HOTEL_CHECK_IN_TIME`, `HOTEL_CHECK_OUT_TIME` | ข้อมูลโรงแรมตัวอย่าง | ข้อมูลโรงแรมที่แสดงใน BF-property |
+| `KEEP_STAY_GUESTS_DAYS` | `400` | จำนวนวันหลังเช็คเอาท์ที่เก็บข้อมูลผู้เข้าพัก แล้วลบอัตโนมัติ กฎหมายโรงแรมให้เก็บทะเบียนผู้พักอย่างน้อย 1 ปี |
 | `PROMPTPAY_ID` | *(ต้องตั้งเอง)* | เบอร์หรือเลขบัตร PromptPay ของโรงแรม ลูกค้าจะโอนเงินเข้าเลขนี้ Docker Compose จะไม่เปิดถ้ายังไม่ได้ตั้ง ส่วนโหมดข้อมูลตัวอย่างใช้เลขสมมติ |
 | `LINE_CHANNEL_ACCESS_TOKEN` | *(ว่าง)* | Channel access token ของ LINE Official Account ต้องตั้งคู่กับ `LINE_TARGET_ID` ระบบจึงจะส่งแจ้งเตือนเข้า LINE |
 | `LINE_TARGET_ID` | *(ว่าง)* | user ID หรือ group ID ของพนักงานที่จะรับแจ้งเตือน |
@@ -208,9 +211,10 @@ Base URL: `http://localhost:8080/api/v1`
 | Public และ Auth | `GET /health`, `POST /auth/login`, `POST /auth/hrm`, `GET /auth/me`, `POST /auth/change-password` | Public / Authenticated |
 | Partner | `GET /partner/hotel`, `GET /partner/availability`, `GET/POST /partner/reservations` และเส้นทางย่อยสำหรับ QR สลิป และยกเลิก | เซิร์ฟเวอร์ BF-property ที่มี `X-Partner-Key` |
 | ห้องและราคา | `GET /room-types`, `GET /availability`, `GET /pricing/quote`, `GET /promotions/validate` | Public |
-| จองและชำระเงิน (ลูกค้า) | `POST /reservations/public`, `GET /reservations/lookup`, `GET /payments/promptpay-qr`, `POST /payments/public-slip` | Public |
+| จองและชำระเงิน (ลูกค้า) | `POST /reservations/public`, `GET /reservations/lookup`, `POST /reservations/online-check-in`, `GET /nationalities`, `GET /payments/promptpay-qr`, `POST /payments/public-slip` | Public |
 | ตั้งค่าห้องและราคา | `POST/PUT/DELETE /room-types`, `POST/PUT /rooms`, `GET/POST/PUT/DELETE /promotions`, `GET/POST/DELETE /seasonal-rates` | ADMIN / MANAGER |
 | งาน Front Desk | `GET/POST /reservations`, `POST /reservations/{id}/check-in`, `check-out`, `change`, `cancel`, `no-show`, `charges`, `GET/POST/PUT /guests` | ADMIN / MANAGER / RECEPTIONIST |
+| ผู้เข้าพักและแจ้ง ตม. | `GET/PUT /reservations/{id}/guests`, `GET /tm30`, `GET /tm30/file`, `POST /tm30/reported` | ADMIN / MANAGER / RECEPTIONIST |
 | การชำระเงินและสลิป | `GET/POST /payments`, `PATCH /payments/{id}/verify`, `PATCH /payments/{id}/reject` | ADMIN / MANAGER / RECEPTIONIST |
 | มัดจำและคืนเงิน | `GET /booking-policy` (Public), `PUT /booking-policy` (ADMIN / MANAGER), `GET /reservations/{id}/cancellation-quote`, `GET/POST /refunds`, `PATCH /refunds/{id}/complete`, `reject` (ADMIN / MANAGER) | ADMIN / MANAGER / RECEPTIONIST |
 | รายงาน | `GET /reports/overview`, `GET /reports/night-audit`, `GET /reports/export/csv` | ADMIN / MANAGER |

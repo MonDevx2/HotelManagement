@@ -39,7 +39,7 @@ HotelManagement/
 
 ---
 
-## 2. การจัดการฐานข้อมูลด้วย Flyway (19 ตาราง 3NF)
+## 2. การจัดการฐานข้อมูลด้วย Flyway (20 ตาราง 3NF)
 
 - `api/src/main/resources/db/migration/V1__init_schema.sql` — ตารางหลัก 11 ตาราง (`roles`, `users`, `room_types`, `rooms`, `guests`, `reservations`, `reservation_charges`, `payments`, `maintenance_tickets`, `housekeeping_logs`, `audit_logs`)
 - `api/src/main/resources/db/migration/V2__business_features.sql` — เพิ่มคอลัมน์ `reservations.promo_code`, `payments.slip_data`, `payments.verified_at` และ 5 ตารางใหม่ (`promotions`, `seasonal_rates`, `inventory_items`, `stock_movements`, `notification_logs`)
@@ -48,6 +48,7 @@ HotelManagement/
 - `api/src/main/resources/db/migration/V5__staff_permissions.sql` — เพิ่มวงเงินอนุมัติสลิปของพนักงานต้อนรับ และตาราง `stock_adjustment_requests`
 - `api/src/main/resources/db/migration/V6__hrm_accounts.sql` — เพิ่ม `users.hrm_employee_id` และ `users.hrm_session_version` สำหรับพนักงานที่ล็อกอินด้วย BF-HRM
 - `api/src/main/resources/db/migration/V7__partner_bookings.sql` — เพิ่ม `reservations.partner_reference` สำหรับการจองจาก BF-property
+- `api/src/main/resources/db/migration/V8__online_check_in.sql` — ตาราง `stay_guests` สำหรับผู้เข้าพักทุกคน และ `reservations.online_check_in_at`, `reservations.arrival_time`
 - ในโหมด **dev/test (H2)**: `ddl-auto: none` โดยให้ Flyway สร้าง Schema อัตโนมัติ
 - ในโหมด **postgres**: `ddl-auto: validate` โดย Flyway รัน Migration ก่อน Hibernate ตรวจสอบ Schema
 
@@ -104,6 +105,7 @@ HotelManagement/
 | จอง เช็คอิน เช็คเอาท์ เปลี่ยนวันหรือห้อง | ได้ | ได้ | ได้ | ไม่ได้ |
 | ย้ายไปห้องประเภทอื่นโดยคงราคาเดิม | ได้ | ได้ | ไม่ได้ | ไม่ได้ |
 | เลขบัตรหรือพาสปอร์ตแขก | เห็นเต็ม | เห็นเต็ม | เห็น 4 ตัวท้าย | ไม่เห็น |
+| ไฟล์แจ้ง ตม. ซึ่งมีเลขพาสปอร์ตเต็ม | ได้ | ได้ | ได้ และบันทึกใน Audit Log | ไม่ได้ |
 | อนุมัติสลิป | ได้ | ได้ | เฉพาะยอดต่ำกว่าที่ตั้งไว้ (เริ่มต้น ฿10,000) | ไม่ได้ |
 | คืนเงิน | ได้ | ได้ | ส่งคำขอ | ไม่ได้ |
 | รายงาน Night Audit และ CSV | ได้ | ได้ | เฉพาะยอดที่ตัวเองรับ | ไม่ได้ |
@@ -120,6 +122,14 @@ HotelManagement/
 - ถ้าเลยช่วงยกเลิกฟรีไปแล้ว การเลื่อนวันไม่ทำให้กลับมายกเลิกฟรีได้
 - ถ้ายอดใหม่ต่ำกว่าที่จ่ายไว้ ระบบแจ้งยอดเกิน แต่ไม่สร้างคำขอคืนเงินให้เอง
 
+### 3.10 เช็คอินล่วงหน้าและการแจ้งที่พักชาวต่างชาติ (TM30)
+- `stay_guests` คือคนที่นอนในห้องจริง แยกจาก `guests` ซึ่งเป็นคนจอง การกรอกผ่านเว็บจึงไม่แก้ข้อมูลลูกค้าเดิม
+- `POST /reservations/online-check-in` ต้องใช้รหัสจองกับเบอร์โทรคู่กัน จำกัด 10 ครั้งต่อนาทีต่อที่อยู่ และรับเฉพาะการจองที่ `CONFIRMED` ตั้งแต่ 14 วันก่อนเข้าพัก หน้าเว็บได้กลับไปแค่จำนวนคน เวลาที่ส่ง และเวลามาถึง
+- ชื่อชาวต่างชาติเก็บเป็นตัวพิมพ์ใหญ่ A ถึง Z ตัวที่มีเครื่องหมายกำกับถูกแปลงให้ (`Zoë` เป็น `ZOE`) สัญชาติเก็บเป็นรหัส 3 ตัว เลขบัตรประชาชนตรวจหลักสุดท้าย
+- `Tm30Workbook` สร้างไฟล์ `.xlsx` ตามแม่แบบนำเข้าหลายคนของเว็บไซต์ตรวจคนเข้าเมือง ชื่อชีต หัวตาราง 9 คอลัมน์ และลำดับต้องตรงทุกตัวอักษร วันที่เป็นข้อความ `DD/MM/YYYY` ค.ศ. ถ้าแม่แบบเปลี่ยนให้แก้ที่ไฟล์นี้ไฟล์เดียว ยังไม่ได้ทดลองอัปโหลดกับเว็บไซต์จริง
+- วันที่ในหน้านี้นับจากเวลาที่กดเช็คอินจริง (`actual_check_in`) ตามเขตเวลาของโรงแรม ระบบไม่ได้ส่งข้อมูลให้หน่วยงานใด พนักงานอัปโหลดเองแล้วบันทึกว่าแจ้งแล้ว (`reported_at`)
+- งานประจำวันลบ `stay_guests` ของการจองที่ยกเลิกหรือไม่มาพัก และของการเข้าพักที่เช็คเอาท์เกิน `KEEP_STAY_GUESTS_DAYS` วัน
+
 ---
 
 ## 4. สรุป REST API Endpoints (Spring Boot 4)
@@ -131,8 +141,9 @@ Base URL: `http://localhost:8080/api/v1` · Swagger UI: `/swagger-ui.html`
 | Public & Auth | `GET /health`, `POST /auth/login`, `GET /auth/methods`, `POST /auth/hrm`, `GET /auth/me`, `POST /auth/change-password` | Public / Authenticated |
 | Partner (BF-property) | `GET /partner/hotel`, `GET /partner/availability`, `GET/POST /partner/reservations`, `GET /partner/reservations/{code}`, `promptpay-qr`, `cancellation-quote`, `POST .../slips`, `cancel` | `X-Partner-Key` |
 | Catalog & Pricing | `GET /room-types`, `GET /availability`, `GET /pricing/quote`, `GET /promotions/validate` | Public |
-| Public Booking & Pay | `POST /reservations/public`, `GET /reservations/lookup`, `GET /payments/promptpay-qr`, `POST /payments/public-slip` | Public |
+| Public Booking & Pay | `POST /reservations/public`, `GET /reservations/lookup`, `POST /reservations/online-check-in`, `GET /nationalities`, `GET /payments/promptpay-qr`, `POST /payments/public-slip` | Public |
 | Room & Rate Setup | `POST/PUT/DELETE /room-types`, `POST/PUT /rooms`, `GET/POST/PUT/DELETE /promotions`, `GET/POST/DELETE /seasonal-rates` | ADMIN / MANAGER |
+| Stay Guests & TM30 | `GET/PUT /reservations/{id}/guests`, `GET /tm30`, `GET /tm30/file`, `POST /tm30/reported` | ADMIN / MANAGER / RECEPTIONIST |
 | Front Desk Ops | `GET/POST /reservations`, `POST /{id}/check-in`, `check-out`, `change`, `cancel`, `no-show`, `charges`, `GET/POST/PUT /guests` | ADMIN / MANAGER / RECEPTIONIST |
 | Payments & Slips | `GET/POST /payments`, `PATCH /payments/{id}/verify`, `PATCH /payments/{id}/reject` | ADMIN / MANAGER / RECEPTIONIST |
 | Deposits & Refunds | `GET /booking-policy` (Public), `PUT /booking-policy` (ADMIN / MANAGER), `GET /reservations/{id}/cancellation-quote`, `GET/POST /refunds`, `PATCH /refunds/{id}/complete`, `reject` (ADMIN / MANAGER) | ADMIN / MANAGER / RECEPTIONIST |
