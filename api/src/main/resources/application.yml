@@ -35,7 +35,8 @@ app:
     name: BFhotel
     promptpay-id: ${PROMPTPAY_ID:0811111111}
   notifications:
-    line-token: ${LINE_NOTIFY_TOKEN:}
+    line-token: ${LINE_CHANNEL_ACCESS_TOKEN:}
+    line-target-id: ${LINE_TARGET_ID:}
     webhook-url: ${NOTIFICATION_WEBHOOK_URL:}
 
 springdoc:

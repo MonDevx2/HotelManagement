@@ -45,7 +45,7 @@ export default function NotificationsTab({ reservations, notify }: { reservation
           </div>
           <div>
             <h3 className="text-sm font-bold text-navy-900">ศูนย์แจ้งเตือนอัตโนมัติ (Email / LINE OA / SMS)</h3>
-            <p className="text-xs text-slate-500">รองรับต่อ LINE Notify Token และ Webhook จริงผ่าน Environment Variables</p>
+            <p className="text-xs text-slate-500">รองรับต่อ LINE Messaging API และ Webhook จริงผ่าน Environment Variables</p>
           </div>
         </div>
         <div className="flex items-center gap-2">

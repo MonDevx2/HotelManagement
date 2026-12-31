@@ -58,7 +58,7 @@ BFhotel เป็นระบบจัดการโรงแรมที่แ
 - กันจองซ้ำ (anti-overbooking) โดยล็อกแถว `RoomType` ด้วย `PESSIMISTIC_WRITE` ภายใน Transaction ก่อนจัดสรรห้อง ถ้าห้องเต็มจะตอบ `409 Conflict`
 - ตัดสต็อกและลง Folio แบบ atomic ใน Transaction เดียว (`POST /inventory/charge-folio`)
 - บันทึก Audit Log ทุกเหตุการณ์สำคัญ เช่น Login, การจอง, เช็คอิน/เอาท์, การชำระเงิน, ตรวจสลิป, แก้ราคา, ปรับสต็อก
-- ส่งแจ้งเตือนผ่าน LINE Notify หรือ Webhook (LINE OA / Mail Relay) และเก็บประวัติลง `notification_logs`
+- ส่งแจ้งเตือนผ่าน LINE Messaging API หรือ Webhook (LINE OA / Mail Relay) และเก็บประวัติลง `notification_logs`
 - จัดการ Schema ด้วย Flyway 11 และมีเอกสาร OpenAPI 3 / Swagger UI
 
 ## เทคโนโลยีที่ใช้
@@ -82,7 +82,7 @@ flowchart LR
   Desk -->|Bearer JWT| Api
   Api -->|JPA / Hibernate 7| H2[("H2 In-Memory<br/>Dev / Test")]
   Api -.->|profile: postgres| Pg[("PostgreSQL 16<br/>Flyway")]
-  Api -.-> Notify["LINE Notify / Webhook"]
+  Api -.-> Notify["LINE Messaging API / Webhook"]
 ```
 
 ```text
@@ -174,7 +174,8 @@ cd desktop && npm install && npm run tauri:dev
 | `JWT_EXPIRATION_MS` | `86400000` | อายุ Token (24 ชั่วโมง) |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...,app://.` | Origin ที่อนุญาต (รวม Tauri) |
 | `PROMPTPAY_ID` | `0811111111` | เบอร์หรือเลขบัตร PromptPay สำหรับสร้าง QR |
-| `LINE_NOTIFY_TOKEN` | *(ว่าง)* | ถ้าตั้งค่าไว้ ระบบจะส่งแจ้งเตือนเข้า LINE Notify |
+| `LINE_CHANNEL_ACCESS_TOKEN` | *(ว่าง)* | Channel access token ของ LINE Official Account ต้องตั้งคู่กับ `LINE_TARGET_ID` ระบบจึงจะส่งแจ้งเตือนเข้า LINE |
+| `LINE_TARGET_ID` | *(ว่าง)* | user ID หรือ group ID ของพนักงานที่จะรับแจ้งเตือน |
 | `NOTIFICATION_WEBHOOK_URL` | *(ว่าง)* | ถ้าตั้งค่าไว้ ระบบจะส่ง JSON เข้า Webhook |
 | `H2_CONSOLE` | `true` | เปิดหรือปิด H2 Console |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8080` | ที่อยู่ API สำหรับเว็บลูกค้า |
