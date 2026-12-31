@@ -28,7 +28,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
-      PROMPTPAY_ID: ${PROMPTPAY_ID:-0811111111}
+      PROMPTPAY_ID: ${PROMPTPAY_ID:?set the PromptPay number that receives guests' transfers in .env}
       HRM_API_URL: ${HRM_API_URL:-}
       HRM_SERVICE_KEY: ${HRM_SERVICE_KEY:-}
       PARTNER_API_KEY: ${PARTNER_API_KEY:-}
