@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Search, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
 import { lookupReservation, formatTHB } from '@/lib/api';
 import { T, useLang } from '@/lib/i18n';
 import CancellationTerms from '@/components/CancellationTerms';
+import OnlineCheckIn from '@/components/OnlineCheckIn';
 import PaymentOptions from '@/components/PaymentOptions';
 
 const STATUS_LABEL_TH: Record<string, string> = {
@@ -30,6 +31,11 @@ export default function LookupPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [data, setData] = useState<any>(null);
+
+  // Links from the booking page and from the hotel carry the code
+  useEffect(() => {
+    setCode(new URLSearchParams(window.location.search).get('code') || '');
+  }, []);
 
   async function doLookup() {
     setError('');
@@ -102,6 +108,16 @@ export default function LookupPage() {
             <div><span className="text-slate-400">{t.checkIn}:</span> <span className="font-semibold">{data.reservation.checkInDate}</span></div>
             <div><span className="text-slate-400">{t.checkOut}:</span> <span className="font-semibold">{data.reservation.checkOutDate} ({data.reservation.nights} {t.nightUnit})</span></div>
           </div>
+
+          <OnlineCheckIn
+            key={data.reservation.confirmationCode}
+            code={data.reservation.confirmationCode}
+            phone={phone.trim()}
+            people={data.reservation.adults + data.reservation.children}
+            checkInDate={data.reservation.checkInDate}
+            state={data.onlineCheckIn}
+            onDone={(onlineCheckIn) => setData({ ...data, onlineCheckIn })}
+          />
 
           <div className="mt-6 space-y-2 rounded-2xl bg-slate-50 p-4 text-sm">
             <div className="flex justify-between"><span>{t.totalAmt}</span><span className="font-bold">{formatTHB(data.reservation.totalAmount)}</span></div>

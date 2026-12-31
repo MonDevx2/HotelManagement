@@ -173,6 +173,58 @@ export async function lookupReservation(code: string, phone: string) {
   return res.json();
 }
 
+export interface Nationality {
+  code: string;
+  nameTh: string;
+  nameEn: string;
+}
+
+export interface OnlineCheckInState {
+  open: boolean;
+  opensOn: string;
+  submittedAt: string | null;
+  arrivalTime: string | null;
+  guests: number;
+}
+
+export interface StayGuestInput {
+  firstName: string;
+  middleName: string;
+  lastName: string;
+  gender: string;
+  nationality: string;
+  idNumber: string;
+  birthDate: string;
+  phone: string;
+}
+
+export async function fetchNationalities(): Promise<Nationality[]> {
+  const res = await fetch(`${API_URL}/api/v1/nationalities`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+/** The error carries the HTTP status, so the page can explain it in the guest's language. */
+export async function submitOnlineCheckIn(payload: {
+  code: string;
+  phone: string;
+  arrivalTime: string;
+  guests: StayGuestInput[];
+}): Promise<OnlineCheckInState> {
+  const res = await fetch(`${API_URL}/api/v1/reservations/online-check-in`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...payload,
+      arrivalTime: payload.arrivalTime || null,
+      guests: payload.guests.map((g) => ({ ...g, birthDate: g.birthDate || null })),
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(body.message || `HTTP ${res.status}`), { status: res.status });
+  return body;
+}
+
 export async function fetchPromptPayQr(code: string, amount?: number): Promise<PromptPayResponse> {
   const params = new URLSearchParams({ code });
   if (amount && amount > 0) params.set('amount', String(amount));

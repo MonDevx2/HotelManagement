@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -224,6 +225,10 @@ function BookingContent() {
             depositDue={Number(confirmation.depositDue)}
             depositDueAt={confirmation.depositDueAt}
           />
+
+          <p className="mt-4 text-sm print:hidden">
+            <Link href={`/lookup?code=${confirmation.confirmationCode}`} className="font-semibold text-navy-900 underline">{t.ociAfterBooking}</Link>
+          </p>
 
           <button
             onClick={() => window.print()}
