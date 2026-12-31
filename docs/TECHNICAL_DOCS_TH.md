@@ -46,6 +46,8 @@ HotelManagement/
 - `api/src/main/resources/db/migration/V3__user_token_version.sql` — เพิ่ม `users.token_version` สำหรับยกเลิก JWT ที่ออกไปแล้ว
 - `api/src/main/resources/db/migration/V4__deposits_and_refunds.sql` — เพิ่มคอลัมน์มัดจำ เงื่อนไขยกเลิก และยอดคืนเงินใน `reservations` กับ 2 ตารางใหม่ (`booking_policy`, `refunds`)
 - `api/src/main/resources/db/migration/V5__staff_permissions.sql` — เพิ่มวงเงินอนุมัติสลิปของพนักงานต้อนรับ และตาราง `stock_adjustment_requests`
+- `api/src/main/resources/db/migration/V6__hrm_accounts.sql` — เพิ่ม `users.hrm_employee_id` และ `users.hrm_session_version` สำหรับพนักงานที่ล็อกอินด้วย BF-HRM
+- `api/src/main/resources/db/migration/V7__partner_bookings.sql` — เพิ่ม `reservations.partner_reference` สำหรับการจองจาก BF-property
 - ในโหมด **dev/test (H2)**: `ddl-auto: none` โดยให้ Flyway สร้าง Schema อัตโนมัติ
 - ในโหมด **postgres**: `ddl-auto: validate` โดย Flyway รัน Migration ก่อน Hibernate ตรวจสอบ Schema
 
@@ -75,6 +77,9 @@ HotelManagement/
 
 - `JwtAuthFilter` อ่านบัญชีจากฐานข้อมูลทุกคำขอ บทบาทที่ใช้จึงเป็นค่าปัจจุบันเสมอ และ Token เดิมใช้ไม่ได้ทันทีเมื่อเปลี่ยนรหัส รีเซ็ตรหัส หรือปิดบัญชี
 - `LoginAttemptService` พักการเข้าสู่ระบบ 15 นาทีเมื่อใส่รหัสผิด 5 ครั้งจากที่อยู่เดียวกัน และ `RateLimitFilter` จำกัดจำนวนคำขอของ endpoint ที่ไม่ต้องล็อกอิน ตัวนับทั้งสองอยู่ในหน่วยความจำ ถ้ารัน API หลายเครื่องต้องย้ายไปเก็บที่ส่วนกลาง
+- เมื่อตั้ง `HRM_API_URL` แอป Front Desk จะส่งรหัสผ่านไปที่ BF-HRM โดยตรง แล้วนำตั๋วที่ใช้ได้ครั้งเดียวมาแลกที่ `POST /auth/hrm` เซิร์ฟเวอร์โรงแรมจึงไม่เห็นรหัสผ่าน BF-HRM
+- `HrmAccountService.sync()` ดึงรายชื่อผู้มีสิทธิ์จาก BF-HRM ทุก 30 วินาที แล้วปรับบทบาท ปิดบัญชี หรือยกเลิก Token ตามนั้น ถ้า BF-HRM ไม่ตอบ จะไม่เปลี่ยนอะไร คนที่ล็อกอินอยู่จึงทำงานต่อได้
+- `PartnerKeyFilter` เปิด `/partner/**` ให้เฉพาะเซิร์ฟเวอร์ BF-property ที่ส่ง `X-Partner-Key` ถูกต้อง และเห็นเฉพาะการจองที่ BF-property สร้าง การจองที่ส่งซ้ำด้วย `partnerReference` เดิมจะได้การจองเดิมกลับไป
 - Endpoint สาธารณะตอบด้วย `PublicViews` เท่านั้น ไม่ส่ง entity ออกไปโดยตรง
 
 ### 3.6 Notifications (LINE / Email / SMS)
@@ -123,7 +128,8 @@ Base URL: `http://localhost:8080/api/v1` · Swagger UI: `/swagger-ui.html`
 
 | กลุ่ม | Endpoints หลัก | สิทธิ์ |
 | :--- | :--- | :--- |
-| Public & Auth | `GET /health`, `POST /auth/login`, `GET /auth/me`, `POST /auth/change-password` | Public / Authenticated |
+| Public & Auth | `GET /health`, `POST /auth/login`, `GET /auth/methods`, `POST /auth/hrm`, `GET /auth/me`, `POST /auth/change-password` | Public / Authenticated |
+| Partner (BF-property) | `GET /partner/hotel`, `GET /partner/availability`, `GET/POST /partner/reservations`, `GET /partner/reservations/{code}`, `promptpay-qr`, `cancellation-quote`, `POST .../slips`, `cancel` | `X-Partner-Key` |
 | Catalog & Pricing | `GET /room-types`, `GET /availability`, `GET /pricing/quote`, `GET /promotions/validate` | Public |
 | Public Booking & Pay | `POST /reservations/public`, `GET /reservations/lookup`, `GET /payments/promptpay-qr`, `POST /payments/public-slip` | Public |
 | Room & Rate Setup | `POST/PUT/DELETE /room-types`, `POST/PUT /rooms`, `GET/POST/PUT/DELETE /promotions`, `GET/POST/DELETE /seasonal-rates` | ADMIN / MANAGER |

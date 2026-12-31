@@ -106,6 +106,10 @@ public class Reservation {
     @Column(name = "close_reason", length = 500)
     private String closeReason;
 
+    /** BF-property's own reference, for a booking made there. */
+    @Column(name = "partner_reference", unique = true, length = 64)
+    private String partnerReference;
+
     @Column(name = "special_requests", columnDefinition = "TEXT")
     private String specialRequests;
 
@@ -122,6 +126,12 @@ public class Reservation {
 
     @PreUpdate
     void onUpdate() { this.updatedAt = Instant.now(); }
+
+    /** For a change that BF-property must hear about but that is stored elsewhere, such as a rejected slip. */
+    public void touch() { this.updatedAt = Instant.now(); }
+
+    public String getPartnerReference() { return partnerReference; }
+    public void setPartnerReference(String partnerReference) { this.partnerReference = partnerReference; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

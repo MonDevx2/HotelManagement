@@ -40,8 +40,23 @@ app:
   hotel:
     time-zone: ${HOTEL_TIME_ZONE:Asia/Bangkok}
     tax-rate: 0.07
-    name: BFhotel
+    name: ${HOTEL_NAME:BFhotel}
+    address: ${HOTEL_ADDRESS:888 ถนนสุขุมวิท เขตวัฒนา กรุงเทพฯ 10110}
+    province: ${HOTEL_PROVINCE:กรุงเทพมหานคร}
+    phone: ${HOTEL_PHONE:02-888-9999}
+    latitude: ${HOTEL_LATITUDE:13.7305}
+    longitude: ${HOTEL_LONGITUDE:100.5697}
+    check-in-time: ${HOTEL_CHECK_IN_TIME:14:00}
+    check-out-time: ${HOTEL_CHECK_OUT_TIME:12:00}
     promptpay-id: ${PROMPTPAY_ID:0811111111}
+  # Staff sign in with their BF-HRM account once this is set. The key is BFHOTEL_SERVICE_KEY of BF-HRM.
+  hrm:
+    url: ${HRM_API_URL:}
+    service-key: ${HRM_SERVICE_KEY:}
+    emergency-username: ${app.seed.admin-username}
+  # Opens /api/v1/partner to the BF-property server. The key is BFHOTEL_API_KEY of BF-property.
+  partner:
+    key: ${PARTNER_API_KEY:}
   notifications:
     line-token: ${LINE_CHANNEL_ACCESS_TOKEN:}
     line-target-id: ${LINE_TARGET_ID:}

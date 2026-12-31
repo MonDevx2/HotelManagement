@@ -1,6 +1,6 @@
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::Mutex;
 use tauri::State;
 
@@ -26,6 +26,34 @@ impl Default for ApiState {
 pub struct LoginPayload {
     pub username: String,
     pub password: String,
+}
+
+/// Sends a sign-in request and returns the answer, or the message the server gave.
+async fn post_login(client: &Client, url: &str, body: &Value) -> Result<Value, String> {
+    let resp = client
+        .post(url)
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| format!("เชื่อมต่อเซิร์ฟเวอร์ล้มเหลว: {e}"))?;
+    let status = resp.status();
+    let json = resp.json::<Value>().await.map_err(|e| e.to_string())?;
+    if status.is_success() {
+        return Ok(json);
+    }
+    // BFhotel answers with "message", BF-HRM with "error.message"
+    Err(json["message"]
+        .as_str()
+        .or(json["error"]["message"].as_str())
+        .unwrap_or("เข้าสู่ระบบไม่สำเร็จ")
+        .to_string())
+}
+
+fn keep_token(state: &ApiState, session: &Value) -> Result<(), String> {
+    if let Some(token) = session["token"].as_str() {
+        *state.token.lock().map_err(|e| e.to_string())? = Some(token.to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -58,27 +86,39 @@ async fn api_health(state: State<'_, ApiState>) -> Result<Value, String> {
 #[tauri::command]
 async fn api_login(state: State<'_, ApiState>, payload: LoginPayload) -> Result<Value, String> {
     let base = state.base_url.lock().map_err(|e| e.to_string())?.clone();
-    let url = format!("{base}/api/v1/auth/login");
-    let resp = state
-        .client
-        .post(&url)
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| format!("เชื่อมต่อเซิร์ฟเวอร์ล้มเหลว: {e}"))?;
-    let status = resp.status();
-    let json = resp.json::<Value>().await.map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        return Err(json["message"]
-            .as_str()
-            .unwrap_or("เข้าสู่ระบบไม่สำเร็จ")
-            .to_string());
-    }
-    if let Some(tok) = json["token"].as_str() {
-        let mut guard = state.token.lock().map_err(|e| e.to_string())?;
-        *guard = Some(tok.to_string());
-    }
-    Ok(json)
+    let session = post_login(
+        &state.client,
+        &format!("{base}/api/v1/auth/login"),
+        &json!(payload),
+    )
+    .await?;
+    keep_token(&state, &session)?;
+    Ok(session)
+}
+
+/// Signs in with a BF-HRM account. The password goes to BF-HRM only; BFhotel gets the ticket.
+#[tauri::command]
+async fn api_login_hrm(
+    state: State<'_, ApiState>,
+    hrm_url: String,
+    email: String,
+    password: String,
+) -> Result<Value, String> {
+    let base = state.base_url.lock().map_err(|e| e.to_string())?.clone();
+    let answer = post_login(
+        &state.client,
+        &format!("{hrm_url}/api/v1/auth/app-login"),
+        &json!({ "app": "bfhotel", "email": email, "password": password }),
+    )
+    .await?;
+    let session = post_login(
+        &state.client,
+        &format!("{base}/api/v1/auth/hrm"),
+        &json!({ "ticket": answer["data"]["ticket"] }),
+    )
+    .await?;
+    keep_token(&state, &session)?;
+    Ok(session)
 }
 
 #[tauri::command]
@@ -120,6 +160,9 @@ async fn api_request(
     };
 
     if !status.is_success() {
+        if json["code"] == "SESSION_ENDED" {
+            return Err("SESSION_ENDED".into()); // bridge.ts goes back to the sign-in screen
+        }
         let msg = json["message"]
             .as_str()
             .unwrap_or("เกิดข้อผิดพลาดในการเรียก API")
@@ -138,6 +181,7 @@ pub fn run() {
             set_auth_token,
             api_health,
             api_login,
+            api_login_hrm,
             api_request
         ])
         .run(tauri::generate_context!())

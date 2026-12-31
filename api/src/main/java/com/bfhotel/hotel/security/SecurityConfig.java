@@ -4,6 +4,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -16,6 +18,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 
@@ -28,6 +31,9 @@ public class SecurityConfig {
 
     @Value("${app.cors.allowed-origins}")
     private List<String> allowedOrigins;
+
+    @Value("${app.partner.key:}")
+    private String partnerKey;
 
     public SecurityConfig(JwtAuthFilter jwtAuthFilter, Clock clock) {
         this.jwtAuthFilter = jwtAuthFilter;
@@ -47,7 +53,8 @@ public class SecurityConfig {
             .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/v1/health", "/api/v1/auth/login").permitAll()
+                .requestMatchers("/api/v1/health", "/api/v1/auth/login",
+                        "/api/v1/auth/methods", "/api/v1/auth/hrm").permitAll()
                 .requestMatchers(HttpMethod.GET,
                         "/api/v1/room-types/**",
                         "/api/v1/availability",
@@ -61,12 +68,21 @@ public class SecurityConfig {
                         "/api/v1/reservations/public",
                         "/api/v1/payments/public-slip"
                 ).permitAll()
+                .requestMatchers("/api/v1/partner/**").hasRole("PARTNER")
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .anyRequest().authenticated()
             )
+            // Front Desk reads the code to go back to the sign-in screen
+            .exceptionHandling(e -> e.authenticationEntryPoint((request, response, ex) -> {
+                response.setStatus(HttpStatus.FORBIDDEN.value());
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                response.getWriter().write("{\"status\":403,\"code\":\"SESSION_ENDED\",\"message\":\"เซสชันสิ้นสุดแล้ว กรุณาเข้าสู่ระบบใหม่\"}");
+            }))
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
-            .addFilterBefore(new RateLimitFilter(clock), JwtAuthFilter.class);
+            .addFilterBefore(new RateLimitFilter(clock), JwtAuthFilter.class)
+            .addFilterBefore(new PartnerKeyFilter(partnerKey), JwtAuthFilter.class);
 
         return http.build();
     }

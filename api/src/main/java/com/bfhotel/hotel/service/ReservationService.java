@@ -258,8 +258,7 @@ public class ReservationService {
         res.setFreeCancelUntil(res.getCheckInDate().minusDays(policy.getFreeCancelDays()));
         res.setLateCancelFeePercent(policy.getLateCancelFeePercent());
         res.setNoShowFeePercent(policy.getNoShowFeePercent());
-        BigDecimal deposit = percentOf(res.getTotalAmount(), policy.getDepositPercent(), RoundingMode.UP)
-                .setScale(0, RoundingMode.UP).min(res.getTotalAmount());
+        BigDecimal deposit = depositFor(res.getTotalAmount(), policy);
         if (fromWebsite && deposit.signum() > 0) {
             Instant endOfArrivalDay = res.getCheckInDate().plusDays(1).atStartOfDay(clock.getZone()).toInstant();
             Instant holdUntil = clock.instant().plus(Duration.ofHours(policy.getHoldHours()));
@@ -267,6 +266,11 @@ public class ReservationService {
             res.setDepositAmount(deposit);
             res.setDepositDueAt(holdUntil.isBefore(endOfArrivalDay) ? holdUntil : endOfArrivalDay);
         }
+    }
+
+    /** What an online booking pays up front, in whole baht. */
+    public static BigDecimal depositFor(BigDecimal total, BookingPolicy policy) {
+        return percentOf(total, policy.getDepositPercent(), RoundingMode.UP).setScale(0, RoundingMode.UP).min(total);
     }
 
     @Transactional
@@ -628,8 +632,9 @@ public class ReservationService {
             Instant retryUntil = clock.instant().plus(SLIP_RETRY);
             if (res.getDepositDueAt() != null && res.getDepositDueAt().isBefore(retryUntil)) {
                 res.setDepositDueAt(retryUntil);
-                reservationRepo.save(res);
             }
+            res.touch();
+            reservationRepo.save(res);
         }
         return p;
     }

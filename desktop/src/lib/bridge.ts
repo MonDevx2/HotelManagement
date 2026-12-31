@@ -17,8 +17,20 @@ declare global {
 
 export const isTauriRuntime = () => typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__);
 
-let apiBaseUrl = 'http://localhost:8080';
+const URL_KEY = 'bfhotel.apiUrl';
+let apiBaseUrl = localStorage.getItem(URL_KEY) || 'http://localhost:8080';
 let authToken: string | null = null;
+let onSessionEnded = () => {};
+
+/** Called when the server no longer accepts this sign-in, for example after BF-HRM removed the access. */
+export function setSessionEndedHandler(handler: () => void) {
+  onSessionEnded = handler;
+}
+
+function sessionEnded() {
+  onSessionEnded();
+  return new Error('เซสชันสิ้นสุดแล้ว กรุณาเข้าสู่ระบบใหม่');
+}
 
 export function getApiBaseUrl() {
   return apiBaseUrl;
@@ -26,6 +38,7 @@ export function getApiBaseUrl() {
 
 export async function setApiBaseUrl(url: string) {
   apiBaseUrl = url.trim().replace(/\/+$/, '');
+  localStorage.setItem(URL_KEY, apiBaseUrl);
   if (isTauriRuntime()) {
     await invoke('set_api_url', { url: apiBaseUrl });
   }
@@ -38,21 +51,46 @@ export async function setAuthToken(token: string | null) {
   }
 }
 
-export async function login(username: string, password: string) {
-  if (isTauriRuntime()) {
-    const data = await invoke<any>('api_login', { payload: { username, password } });
-    authToken = data.token;
-    return data;
-  }
-  const res = await fetch(`${apiBaseUrl}/api/v1/auth/login`, {
+async function postLogin(url: string, body: unknown) {
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify(body),
   });
   const json = await res.json();
-  if (!res.ok) throw new Error(json.message || 'เข้าสู่ระบบไม่สำเร็จ');
-  authToken = json.token;
+  if (!res.ok) throw new Error(json.message || json.error?.message || 'เข้าสู่ระบบไม่สำเร็จ');
   return json;
+}
+
+export async function login(username: string, password: string) {
+  const data = isTauriRuntime()
+    ? await invoke<any>('api_login', { payload: { username, password } })
+    : await postLogin(`${apiBaseUrl}/api/v1/auth/login`, { username, password });
+  authToken = data.token;
+  return data;
+}
+
+/** True when staff sign in with their BF-HRM account. */
+export async function usesHrmLogin(): Promise<boolean> {
+  return (await apiRequest<{ hrm: boolean }>('GET', '/api/v1/auth/methods')).hrm;
+}
+
+/** Sends the password to BF-HRM only, then gives BFhotel the ticket that comes back. */
+export async function loginWithHrm(email: string, password: string) {
+  // The API gateway serves BFhotel at /hotel and BF-HRM at /hrm
+  if (!apiBaseUrl.endsWith('/hotel')) {
+    throw new Error('ที่อยู่เซิร์ฟเวอร์ต้องเป็นที่อยู่ของ API gateway ที่ลงท้ายด้วย /hotel');
+  }
+  const hrmUrl = apiBaseUrl.replace(/\/hotel$/, '/hrm');
+  let data: any;
+  if (isTauriRuntime()) {
+    data = await invoke<any>('api_login_hrm', { hrmUrl, email, password });
+  } else {
+    const answer = await postLogin(`${hrmUrl}/api/v1/auth/app-login`, { app: 'bfhotel', email, password });
+    data = await postLogin(`${apiBaseUrl}/api/v1/auth/hrm`, { ticket: answer.data.ticket });
+  }
+  authToken = data.token;
+  return data;
 }
 
 export async function apiRequest<T = any>(
@@ -61,7 +99,11 @@ export async function apiRequest<T = any>(
   body?: unknown
 ): Promise<T> {
   if (isTauriRuntime()) {
-    return invoke<T>('api_request', { method, path, body: body ?? null });
+    try {
+      return await invoke<T>('api_request', { method, path, body: body ?? null });
+    } catch (e: any) {
+      throw e.message === 'SESSION_ENDED' ? sessionEnded() : e;
+    }
   }
   const headers: Record<string, string> = {};
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
@@ -73,6 +115,7 @@ export async function apiRequest<T = any>(
   });
   const text = await res.text();
   const json = text ? JSON.parse(text) : null;
+  if (json?.code === 'SESSION_ENDED') throw sessionEnded();
   if (!res.ok) throw new Error(json?.message || `HTTP ${res.status}`);
   return json as T;
 }

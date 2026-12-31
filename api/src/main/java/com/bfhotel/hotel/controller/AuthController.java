@@ -5,6 +5,8 @@ import com.bfhotel.hotel.repository.UserRepository;
 import com.bfhotel.hotel.security.JwtService;
 import com.bfhotel.hotel.security.LoginAttemptService;
 import com.bfhotel.hotel.service.AuditLogService;
+import com.bfhotel.hotel.service.HrmAccountService;
+import com.bfhotel.hotel.service.HrmClient;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -16,7 +18,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -28,25 +29,54 @@ public class AuthController {
     private final JwtService jwtService;
     private final AuditLogService auditLogService;
     private final LoginAttemptService loginAttempts;
+    private final HrmClient hrm;
+    private final HrmAccountService hrmAccounts;
     private final String unknownUserHash;
 
     public AuthController(UserRepository userRepo, PasswordEncoder passwordEncoder,
                           JwtService jwtService, AuditLogService auditLogService,
-                          LoginAttemptService loginAttempts) {
+                          LoginAttemptService loginAttempts, HrmClient hrm, HrmAccountService hrmAccounts) {
         this.userRepo = userRepo;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.auditLogService = auditLogService;
         this.loginAttempts = loginAttempts;
+        this.hrm = hrm;
+        this.hrmAccounts = hrmAccounts;
         this.unknownUserHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
     public record LoginRequest(@NotBlank @Size(max = 64) String username, @NotBlank String password) {}
+    public record HrmLoginRequest(@NotBlank @Size(max = 200) String ticket) {}
     public record ChangePasswordRequest(@NotBlank String currentPassword, @NotBlank @Size(min = 8, max = 72) String newPassword) {}
+
+    /** Tells Front Desk which sign-in to show. */
+    @GetMapping("/methods")
+    public Map<String, Boolean> methods() {
+        return Map.of("hrm", hrmAccounts.isEnabled());
+    }
+
+    /** Front Desk sends the password to BF-HRM itself and brings back a ticket, so it never reaches this server. */
+    @PostMapping("/hrm")
+    public ResponseEntity<?> loginWithHrm(@Valid @RequestBody HrmLoginRequest req) {
+        if (!hrmAccounts.isEnabled()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "ยังไม่ได้เชื่อมกับ BF-HRM"));
+        }
+        HrmClient.Person person = hrm.redeem(req.ticket()).orElse(null);
+        if (person == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "การเข้าสู่ระบบหมดเวลา กรุณาลองใหม่"));
+        }
+        return signIn(hrmAccounts.signedIn(person), "LOGIN", "เข้าสู่ระบบด้วยบัญชี BF-HRM");
+    }
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest req, HttpServletRequest http) {
         String address = http.getRemoteAddr();
+        if (hrmAccounts.isEnabled() && !hrmAccounts.isEmergency(req.username())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "กรุณาเข้าสู่ระบบด้วยบัญชี BF-HRM"));
+        }
         if (loginAttempts.isBlocked(req.username(), address)) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body(Map.of("message", "เข้าสู่ระบบผิดหลายครั้งเกินไป กรุณารอ " + LoginAttemptService.LOCK_MINUTES + " นาทีแล้วลองใหม่"));
@@ -65,23 +95,28 @@ public class AuthController {
                     .body(Map.of("message", "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"));
         }
         loginAttempts.recordSuccess(req.username(), address);
+        return hrmAccounts.isEnabled()
+                ? signIn(user, "EMERGENCY_LOGIN", "เข้าสู่ระบบด้วยบัญชีฉุกเฉินจาก " + address)
+                : signIn(user, "LOGIN", "เข้าสู่ระบบสำเร็จ");
+    }
+
+    private ResponseEntity<?> signIn(User user, String action, String details) {
         user.setLastLoginAt(Instant.now());
         userRepo.save(user);
-        auditLogService.logWithActor(user.getId(), "LOGIN", "USER", String.valueOf(user.getId()),
-                "เข้าสู่ระบบสำเร็จ (" + user.getUsername() + ")");
+        auditLogService.logWithActor(user.getId(), action, "USER", String.valueOf(user.getId()),
+                details + " (" + user.getUsername() + ")");
+        return ResponseEntity.ok(Map.of("token", jwtService.generateToken(user), "user", view(user)));
+    }
 
-        String token = jwtService.generateToken(user);
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("token", token);
-        body.put("user", Map.of(
+    private static Map<String, Object> view(User user) {
+        return Map.of(
                 "id", user.getId(),
                 "username", user.getUsername(),
                 "fullName", user.getFullName(),
                 "email", user.getEmail(),
                 "role", user.getRole().getCode(),
-                "roleName", user.getRole().getName()
-        ));
-        return ResponseEntity.ok(body);
+                "roleName", user.getRole().getName(),
+                "hrmLinked", user.isHrmLinked());
     }
 
     @GetMapping("/me")
@@ -89,14 +124,7 @@ public class AuthController {
         if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         User user = userRepo.findByUsername(auth.getName()).orElse(null);
         if (user == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
-        return ResponseEntity.ok(Map.of(
-                "id", user.getId(),
-                "username", user.getUsername(),
-                "fullName", user.getFullName(),
-                "email", user.getEmail(),
-                "role", user.getRole().getCode(),
-                "roleName", user.getRole().getName()
-        ));
+        return ResponseEntity.ok(view(user));
     }
 
     @PostMapping("/change-password")
@@ -104,6 +132,9 @@ public class AuthController {
         if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         User user = userRepo.findByUsername(auth.getName()).orElse(null);
         if (user == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        if (user.isHrmLinked()) {
+            throw new IllegalStateException("บัญชีนี้มาจาก BF-HRM กรุณาเปลี่ยนรหัสผ่านที่ BF-HRM");
+        }
         if (!passwordEncoder.matches(req.currentPassword(), user.getPasswordHash())) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(Map.of("message", "รหัสผ่านปัจจุบันไม่ถูกต้อง"));

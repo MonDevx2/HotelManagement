@@ -13,7 +13,7 @@ public class User {
     @Column(nullable = false, unique = true, length = 64)
     private String username;
 
-    @Column(nullable = false, unique = true, length = 150)
+    @Column(nullable = false, unique = true, length = 254)
     private String email;
 
     @com.fasterxml.jackson.annotation.JsonIgnore
@@ -38,6 +38,15 @@ public class User {
     @Column(name = "token_version", nullable = false)
     private int tokenVersion = 0;
 
+    /** Set when the person signs in with BF-HRM, which then decides the role, name and active state. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "hrm_employee_id", unique = true, length = 36)
+    private String hrmEmployeeId;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "hrm_session_version", nullable = false)
+    private int hrmSessionVersion = 0;
+
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
@@ -51,6 +60,12 @@ public class User {
 
     @PreUpdate
     void onUpdate() { this.updatedAt = Instant.now(); }
+
+    public boolean isHrmLinked() { return hrmEmployeeId != null; }
+    public String getHrmEmployeeId() { return hrmEmployeeId; }
+    public void setHrmEmployeeId(String hrmEmployeeId) { this.hrmEmployeeId = hrmEmployeeId; }
+    public int getHrmSessionVersion() { return hrmSessionVersion; }
+    public void setHrmSessionVersion(int hrmSessionVersion) { this.hrmSessionVersion = hrmSessionVersion; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

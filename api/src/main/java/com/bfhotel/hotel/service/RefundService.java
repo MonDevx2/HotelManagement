@@ -99,6 +99,10 @@ public class RefundService {
     @Transactional
     public Refund reject(Long refundId, String note) {
         Refund refund = decide(lockPending(refundId), Enums.RefundStatus.REJECTED, note);
+        reservationRepo.findByIdForUpdate(refund.getReservationId()).ifPresent(res -> {
+            res.touch();
+            reservationRepo.save(res);
+        });
         auditLogService.log("REJECT_REFUND", "REFUND", refund.getRefundReference(),
                 "ไม่อนุมัติคืนเงิน ฿" + refund.getAmount() + " เหตุผล: " + note);
         return refund;

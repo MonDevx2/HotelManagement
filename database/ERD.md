@@ -105,6 +105,7 @@ erDiagram
         int no_show_fee_percent
         timestamp closed_at
         varchar close_reason
+        varchar partner_reference UK
     }
 
     RESERVATION_CHARGES {
