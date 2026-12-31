@@ -37,6 +37,8 @@ import {
 import ReportsTab from './components/ReportsTab';
 import InventoryTab from './components/InventoryTab';
 import RoomRateSetupTab from './components/RoomRateSetupTab';
+import ChangeStayModal from './components/ChangeStayModal';
+import MyShiftReport from './components/MyShiftReport';
 import RefundsTab from './components/RefundsTab';
 import CloseBookingModal from './components/CloseBookingModal';
 import StaffAuditTab from './components/StaffAuditTab';
@@ -134,6 +136,7 @@ export default function App() {
   // Payment Modal & Slip Preview
   const [unpaidCheckout, setUnpaidCheckout] = useState<any>(null);
   const [unpaidReason, setUnpaidReason] = useState('');
+  const [changing, setChanging] = useState<any>(null);
   const [closing, setClosing] = useState<{ booking: any; noShow: boolean } | null>(null);
   const [payModal, setPayModal] = useState<any>(null);
   const [payAmount, setPayAmount] = useState('');
@@ -446,7 +449,7 @@ export default function App() {
     { id: 'guests', label: 'ลูกค้า', icon: Users, show: canFront },
     { id: 'payments', label: 'การชำระเงิน', icon: CreditCard, show: canFront, badge: pendingSlipCount },
     { id: 'refunds', label: 'คืนเงิน', icon: Undo2, show: canFront },
-    { id: 'reports', label: 'รายงาน & Night Audit', icon: BarChart3, show: canFront },
+    { id: 'reports', label: isAdminOrManager ? 'รายงาน & Night Audit' : 'ยอดกะของฉัน', icon: BarChart3, show: canFront },
     { id: 'inventory', label: 'คลังสินค้า & มินิบาร์', icon: Package, show: true },
     { id: 'setup', label: 'ห้อง / ราคา / โปรฯ', icon: Settings2, show: isAdminOrManager },
     { id: 'maintenance', label: 'แจ้งซ่อม', icon: Wrench, show: true },
@@ -636,6 +639,9 @@ export default function App() {
                           <button onClick={() => { setPayModal(r); setPayAmount(String(Math.max(0, r.totalAmount - r.paidAmount))); }}
                             className="rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700">รับชำระ</button>
                         )}
+                        {['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(r.status) && (
+                          <button onClick={() => setChanging(r)} className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-200">เปลี่ยนวัน/ห้อง</button>
+                        )}
                         {(r.status === 'PENDING' || r.status === 'CONFIRMED') && r.checkInDate < localDate() && (
                           <button onClick={() => setClosing({ booking: r, noShow: true })} className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-200">ไม่มาพัก</button>
                         )}
@@ -716,7 +722,7 @@ export default function App() {
           )}
 
           {tab === 'refunds' && <RefundsTab reservations={reservations} isManager={isAdminOrManager} notify={notify} onChanged={loadAll} />}
-          {tab === 'reports' && <ReportsTab notify={notify} />}
+          {tab === 'reports' && (isAdminOrManager ? <ReportsTab notify={notify} /> : <MyShiftReport notify={notify} />)}
           {tab === 'inventory' && <InventoryTab userRole={user.role} notify={notify} />}
           {tab === 'setup' && <RoomRateSetupTab notify={notify} onChanged={loadAll} />}
           {tab === 'staff' && <StaffAuditTab userRole={user.role} notify={notify} />}
@@ -747,6 +753,11 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {changing && (
+        <ChangeStayModal booking={changing} isManager={isAdminOrManager} notify={notify}
+          onClose={() => setChanging(null)} onDone={() => { setChanging(null); loadAll(); }} />
+      )}
 
       {closing && (
         <CloseBookingModal booking={closing.booking} noShow={closing.noShow} isManager={isAdminOrManager} notify={notify}

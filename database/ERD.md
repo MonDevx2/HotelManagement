@@ -1,4 +1,4 @@
-# Entity-Relationship Diagram (ERD) — BFhotel Management System (18 Tables)
+# Entity-Relationship Diagram (ERD) — BFhotel Management System (19 Tables)
 
 ```mermaid
 erDiagram
@@ -28,6 +28,8 @@ erDiagram
     RESERVATIONS ||--o{ NOTIFICATION_LOGS : "alerts"
 
     INVENTORY_ITEMS ||--o{ STOCK_MOVEMENTS : "tracks"
+    INVENTORY_ITEMS ||--o{ STOCK_ADJUSTMENT_REQUESTS : "correction_requests"
+    USERS ||--o{ STOCK_ADJUSTMENT_REQUESTS : "requested_by, decided_by"
 
     ROLES {
         bigint id PK
@@ -150,6 +152,19 @@ erDiagram
         int free_cancel_days
         int late_cancel_fee_percent
         int no_show_fee_percent
+        decimal front_desk_slip_limit
+    }
+
+    STOCK_ADJUSTMENT_REQUESTS {
+        bigint id PK
+        bigint item_id FK
+        int delta_qty
+        varchar reason
+        varchar status "PENDING|APPROVED|REJECTED"
+        bigint requested_by FK
+        bigint decided_by FK
+        timestamp requested_at
+        timestamp decided_at
     }
 
     PROMOTIONS {

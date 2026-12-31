@@ -18,14 +18,20 @@ export default function InventoryTab({ userRole, notify }: { userRole: string; n
   const [newItem, setNewItem] = useState({ sku: '', name: '', category: 'MINIBAR', unitPrice: '100', stockQty: '20', reorderLevel: '5' });
 
   const canCreate = userRole === 'ADMIN' || userRole === 'MANAGER';
+  const canAdjust = userRole !== 'HOUSEKEEPING';
+  const [requests, setRequests] = useState<any[]>([]);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const pending = requests.filter((r) => r.status === 'PENDING');
 
   const load = useCallback(async () => {
-    const [it, mv] = await Promise.all([
+    const [it, mv, rq] = await Promise.all([
       apiRequest('GET', '/api/v1/inventory'),
       apiRequest('GET', '/api/v1/inventory/movements'),
+      apiRequest('GET', '/api/v1/inventory/adjustments'),
     ]);
     setItems(it);
     setMovements(mv);
+    setRequests(rq);
   }, []);
 
   useEffect(() => { load().catch((e) => notify(e.message)); }, [load, notify]);
@@ -53,12 +59,23 @@ export default function InventoryTab({ userRole, notify }: { userRole: string; n
   async function submitAdjust(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await apiRequest('POST', `/api/v1/inventory/${adjustItem.id}/adjust`, {
-        deltaQty: Number(deltaQty),
-        reason,
-      });
+      if (withdrawing) {
+        await apiRequest('POST', `/api/v1/inventory/${adjustItem.id}/withdraw`, { quantity: Number(deltaQty), reason });
+      } else {
+        await apiRequest('POST', `/api/v1/inventory/${adjustItem.id}/${canAdjust ? 'adjust' : 'adjustments'}`, { deltaQty: Number(deltaQty), reason });
+      }
       setAdjustItem(null);
-      notify('ปรับปรุงจำนวนสต็อกเรียบร้อย!');
+      notify(withdrawing ? 'บันทึกการเบิกแล้ว' : canAdjust ? 'ปรับสต็อกแล้ว' : 'ส่งคำขอแล้ว รอผู้จัดการอนุมัติ');
+      load();
+    } catch (e: any) {
+      notify(e.message);
+    }
+  }
+
+  async function decide(id: number, approve: boolean) {
+    try {
+      await apiRequest('PATCH', `/api/v1/inventory/adjustments/${id}/${approve ? 'approve' : 'reject'}`);
+      notify(approve ? 'อนุมัติและปรับสต็อกแล้ว' : 'ไม่อนุมัติคำขอแล้ว');
       load();
     } catch (e: any) {
       notify(e.message);
@@ -111,9 +128,11 @@ export default function InventoryTab({ userRole, notify }: { userRole: string; n
                       : <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">ปกติ</span>}
                   </td>
                   <td className="text-right">
-                    <button onClick={() => { setAdjustItem(it); setDeltaQty('10'); setReason('เติมสต็อกสินค้า'); }}
+                    <button onClick={() => { setWithdrawing(true); setAdjustItem(it); setDeltaQty('1'); setReason(''); }}
+                      className="mr-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200">เบิก</button>
+                    <button onClick={() => { setWithdrawing(false); setAdjustItem(it); setDeltaQty('10'); setReason(canAdjust ? 'เติมสต็อกสินค้า' : ''); }}
                       className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700">
-                      <ArrowUpDown className="h-3 w-3" /> ปรับสต็อก
+                      <ArrowUpDown className="h-3 w-3" /> {canAdjust ? 'ปรับสต็อก' : 'ขอปรับสต็อก'}
                     </button>
                   </td>
                 </tr>
@@ -147,6 +166,25 @@ export default function InventoryTab({ userRole, notify }: { userRole: string; n
         </div>
       </div>
 
+      {pending.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
+          <h3 className="mb-3 text-sm font-bold text-navy-900">คำขอปรับสต็อกที่รออนุมัติ</h3>
+          <div className="divide-y text-xs">
+            {pending.map((r) => (
+              <div key={r.id} className="flex items-center justify-between gap-3 py-2">
+                <span><strong>{r.item.name}</strong> {r.deltaQty > 0 ? `+${r.deltaQty}` : r.deltaQty} · {r.reason}</span>
+                {canCreate ? (
+                  <span className="shrink-0 space-x-1">
+                    <button onClick={() => decide(r.id, true)} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white">อนุมัติ</button>
+                    <button onClick={() => decide(r.id, false)} className="rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-600">ไม่อนุมัติ</button>
+                  </span>
+                ) : <span className="text-amber-700">รอผู้จัดการ</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {showNew && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <form onSubmit={submitNew} className="w-full max-w-md space-y-3 rounded-2xl bg-white p-6 shadow-2xl">
@@ -177,14 +215,14 @@ export default function InventoryTab({ userRole, notify }: { userRole: string; n
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <form onSubmit={submitAdjust} className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-navy-900">ปรับสต็อก: {adjustItem.name}</h3>
+              <h3 className="text-sm font-bold text-navy-900">{withdrawing ? 'เบิก' : canAdjust ? 'ปรับสต็อก' : 'ขอปรับสต็อก'}: {adjustItem.name}</h3>
               <button type="button" onClick={() => setAdjustItem(null)}><XCircle className="h-5 w-5 text-slate-400" /></button>
             </div>
             <div className="text-xs text-slate-500">คงเหลือปัจจุบัน: <strong>{adjustItem.stockQty}</strong></div>
-            <input type="number" required value={deltaQty} onChange={(e) => setDeltaQty(e.target.value)}
-              placeholder="ใส่เลขบวกเติม / เลขลบเบิกออก เช่น 10 หรือ -2" className="w-full rounded-xl border px-3 py-2 text-sm" />
-            <input required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="เหตุผล" className="w-full rounded-xl border px-3 py-2 text-sm" />
-            <button type="submit" className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-bold text-white">ยืนยันการปรับสต็อก</button>
+            <input type="number" required min={withdrawing ? 1 : undefined} value={deltaQty} onChange={(e) => setDeltaQty(e.target.value)}
+              placeholder={withdrawing ? 'จำนวนที่เบิก' : 'เลขบวกคือเพิ่ม เลขลบคือลด เช่น 10 หรือ -2'} className="w-full rounded-xl border px-3 py-2 text-sm" />
+            <input required maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={withdrawing ? 'ใช้ที่ไหน เช่น ห้อง 201' : 'เหตุผล'} className="w-full rounded-xl border px-3 py-2 text-sm" />
+            <button type="submit" className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-bold text-white">{withdrawing ? 'บันทึกการเบิก' : canAdjust ? 'ยืนยันการปรับสต็อก' : 'ส่งคำขอ'}</button>
           </form>
         </div>
       )}

@@ -1,6 +1,7 @@
 package com.bfhotel.hotel.domain;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 
 /** The single row of rules for online deposits and cancellations. */
 @Entity
@@ -30,7 +31,14 @@ public class BookingPolicy {
     @Column(name = "no_show_fee_percent", nullable = false)
     private int noShowFeePercent;
 
+    /** Slips of this amount or more need a manager. 0 means no limit. */
+    @Column(name = "front_desk_slip_limit", nullable = false, precision = 12, scale = 2)
+    private BigDecimal frontDeskSlipLimit = new BigDecimal("10000");
+
     public BookingPolicy() {}
+
+    public BigDecimal getFrontDeskSlipLimit() { return frontDeskSlipLimit; }
+    public void setFrontDeskSlipLimit(BigDecimal frontDeskSlipLimit) { this.frontDeskSlipLimit = frontDeskSlipLimit; }
 
     public int getDepositPercent() { return depositPercent; }
     public void setDepositPercent(int depositPercent) { this.depositPercent = depositPercent; }

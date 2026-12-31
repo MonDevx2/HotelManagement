@@ -22,7 +22,7 @@ import java.util.*;
 @Service
 public class ReservationService {
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    private static final int MAX_ADVANCE_DAYS = 730;
+    static final int MAX_ADVANCE_DAYS = 730;
     private static final int MAX_PENDING_SLIPS = 3;
     private static final Duration SLIP_RETRY = Duration.ofHours(2);
     private static final DateTimeFormatter DUE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
@@ -341,12 +341,12 @@ public class ReservationService {
     }
 
     /** Booking and check-in both take this lock, so two guests cannot be given the same room at once. */
-    private RoomType lockRoomsOfType(Long roomTypeId) {
+    RoomType lockRoomsOfType(Long roomTypeId) {
         return roomTypeRepo.findByIdForUpdate(roomTypeId)
                 .orElseThrow(() -> new NoSuchElementException("ไม่พบประเภทห้องพัก"));
     }
 
-    private static String whyNotReady(Room room) {
+    static String whyNotReady(Room room) {
         if (!room.isActive()) return "ปิดใช้งานอยู่";
         if (room.getStatus() == Enums.RoomStatus.OCCUPIED) return "ยังมีแขกพักอยู่";
         if (room.getStatus() == Enums.RoomStatus.OUT_OF_ORDER) return "ปิดซ่อมอยู่";
@@ -363,7 +363,7 @@ public class ReservationService {
     }
 
     /** Frees a RESERVED room, unless another booking still needs it today. */
-    private void releaseReservedRoom(Room room, Long reservationId, LocalDate today) {
+    void releaseReservedRoom(Room room, Long reservationId, LocalDate today) {
         if (room.getStatus() != Enums.RoomStatus.RESERVED) return;
         boolean stillNeeded = reservationRepo.findOverlappingActive(today, today.plusDays(1)).stream()
                 .anyMatch(o -> !o.getId().equals(reservationId)
@@ -374,7 +374,7 @@ public class ReservationService {
         }
     }
 
-    private Reservation lockReservation(Long reservationId) {
+    Reservation lockReservation(Long reservationId) {
         return reservationRepo.findByIdForUpdate(reservationId)
                 .orElseThrow(() -> new NoSuchElementException("ไม่พบรายการจอง"));
     }
@@ -434,7 +434,7 @@ public class ReservationService {
                 paymentRepo.countByReservationIdAndStatus(res.getId(), Enums.PaymentStatus.PENDING));
     }
 
-    private static BigDecimal percentOf(BigDecimal amount, int percent, RoundingMode rounding) {
+    static BigDecimal percentOf(BigDecimal amount, int percent, RoundingMode rounding) {
         return amount.multiply(BigDecimal.valueOf(percent)).divide(BigDecimal.valueOf(100), 2, rounding);
     }
 
@@ -584,11 +584,15 @@ public class ReservationService {
     }
 
     @Transactional
-    public Payment verifyPayment(Long paymentId, boolean approve, String note) {
+    public Payment verifyPayment(Long paymentId, boolean approve, String note, boolean manager) {
         Payment p = paymentRepo.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new NoSuchElementException("ไม่พบรายการชำระเงิน"));
         if (p.getStatus() != Enums.PaymentStatus.PENDING) {
             throw new IllegalStateException("รายการนี้ถูกตรวจสอบไปแล้ว");
+        }
+        BigDecimal limit = policyRepo.current().getFrontDeskSlipLimit();
+        if (approve && !manager && limit.signum() > 0 && p.getAmount().compareTo(limit) >= 0) {
+            throw new AccessDeniedException("สลิปตั้งแต่ ฿" + limit.stripTrailingZeros().toPlainString() + " ขึ้นไปต้องให้ผู้จัดการอนุมัติ");
         }
         Reservation res = lockReservation(p.getReservationId());
         p.setVerifiedAt(Instant.now());
@@ -645,24 +649,27 @@ public class ReservationService {
         return rounded;
     }
 
-    private static boolean confirmOncePaid(Reservation res) {
+    static boolean confirmOncePaid(Reservation res) {
         if (res.getStatus() != Enums.ReservationStatus.PENDING || res.getDepositDue().signum() > 0) return false;
         res.setStatus(Enums.ReservationStatus.CONFIRMED);
         return true;
     }
 
-    private void recalculateTotals(Reservation res) {
+    void recalculateTotals(Reservation res) {
         List<ReservationCharge> charges = chargeRepo.findByReservationIdOrderByChargedAtDesc(res.getId());
         BigDecimal extraSum = charges.stream()
                 .map(ReservationCharge::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         res.setExtraCharges(extraSum);
-        BigDecimal taxable = res.getRoomSubtotal().add(extraSum).subtract(res.getDiscountAmount());
-        if (taxable.compareTo(BigDecimal.ZERO) < 0) taxable = BigDecimal.ZERO;
-        BigDecimal tax = taxable.multiply(taxRate).setScale(2, RoundingMode.HALF_UP);
-        res.setTaxAmount(tax);
-        res.setTotalAmount(taxable.add(tax));
+        BigDecimal taxable = res.getRoomSubtotal().add(extraSum).subtract(res.getDiscountAmount()).max(BigDecimal.ZERO);
+        res.setTotalAmount(totalWithTax(taxable));
+        res.setTaxAmount(res.getTotalAmount().subtract(taxable));
         reservationRepo.save(res);
+    }
+
+    BigDecimal totalWithTax(BigDecimal amount) {
+        BigDecimal taxable = amount.max(BigDecimal.ZERO);
+        return taxable.add(taxable.multiply(taxRate).setScale(2, RoundingMode.HALF_UP));
     }
 
     private String generateConfirmationCode() {

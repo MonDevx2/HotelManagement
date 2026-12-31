@@ -80,6 +80,13 @@ public class NotificationService {
                 res.getConfirmationCode(), res.getCloseReason()));
     }
 
+    public void notifyStayChanged(Reservation res) {
+        sendToGuest(res, "เปลี่ยนวันเข้าพัก BFhotel #" + res.getConfirmationCode(), String.format(
+                "เรียนคุณ %s %s — การจอง %s เปลี่ยนเป็นวันที่ %s ถึง %s ยอดรวม ฿%s",
+                res.getGuest().getFirstName(), res.getGuest().getLastName(), res.getConfirmationCode(),
+                res.getCheckInDate(), res.getCheckOutDate(), res.getTotalAmount().toPlainString()));
+    }
+
     public void notifyRefundCompleted(Reservation res, Refund refund) {
         sendToGuest(res, "คืนเงินเรียบร้อย #" + refund.getRefundReference(), String.format(
                 "BFhotel คืนเงินจำนวน ฿%s สำหรับการจอง %s เรียบร้อยแล้ว",

@@ -1,6 +1,8 @@
 package com.bfhotel.hotel.config;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -27,6 +29,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, Object>> handleConflict(IllegalStateException ex) {
         return build(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Map<String, Object>> handleForbidden(AccessDeniedException ex) {
+        // Our own checks explain what is missing; Spring's message is only a generic English one.
+        return build(HttpStatus.FORBIDDEN, ex instanceof AuthorizationDeniedException
+                ? "บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้" : ex.getMessage());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
