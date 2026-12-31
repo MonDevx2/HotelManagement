@@ -29,6 +29,10 @@ public class Enums {
         PENDING, COMPLETED, REJECTED
     }
 
+    public enum StockRequestStatus {
+        PENDING, APPROVED, REJECTED
+    }
+
     public enum ChargeCategory {
         ROOM_SERVICE, MINIBAR, LAUNDRY, BREAKFAST, SPA, LATE_CHECKOUT, OTHER
     }

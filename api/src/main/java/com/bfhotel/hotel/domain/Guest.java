@@ -30,6 +30,7 @@ public class Guest {
     @Column(name = "id_type", length = 32)
     private Enums.IdType idType = Enums.IdType.NATIONAL_ID;
 
+    @tools.jackson.databind.annotation.JsonSerialize(using = com.bfhotel.hotel.security.IdNumberSerializer.class)
     @Column(name = "id_number", length = 64)
     private String idNumber;
 

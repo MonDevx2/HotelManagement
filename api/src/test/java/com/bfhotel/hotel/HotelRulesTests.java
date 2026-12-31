@@ -412,6 +412,161 @@ class HotelRulesTests {
         }
     }
 
+    // ---- changing a stay
+
+    private String changeBody(LocalDate in, LocalDate out, Long roomId, boolean keepPrice) {
+        return "{\"checkInDate\":\"%s\",\"checkOutDate\":\"%s\",\"roomId\":%s,\"keepPrice\":%s}".formatted(in, out, roomId, keepPrice);
+    }
+
+    private Reservation staffBooking(String type, LocalDate in, LocalDate out) throws Exception {
+        return reservation(body(send(post("/api/v1/reservations"), token("frontdesk", "front123"),
+                booking(type, in, out, 2, "Move", "0833333333")).andExpect(status().isOk())).get("confirmationCode").asText());
+    }
+
+    @Test
+    void movingAndExtendingABookingRepricesOnlyTheNewNights() throws Exception {
+        String front = token("frontdesk", "front123");
+        LocalDate in = today().plusMonths(17);
+        Reservation r = staffBooking("DLX", in, in.plusDays(2));
+        r.setRoomSubtotal(new BigDecimal("2000.00")); // agreed below today's price
+        reservations.save(r);
+        String url = "/api/v1/reservations/" + r.getId() + "/change";
+
+        JsonNode quote = body(send(post(url + "/quote"), front, changeBody(in, in.plusDays(3), null, false)).andExpect(status().isOk()));
+        assertEquals(3, quote.get("nights").asInt());
+        assertEquals(0, quote.get("newTotal").decimalValue().compareTo(new BigDecimal("5136.00"))); // (2000 + 2800) + 7%
+        assertEquals(in.plusDays(2), reservation(r.getConfirmationCode()).getCheckOutDate());
+
+        send(post(url), front, changeBody(in, in.plusDays(3), null, false)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalAmount").value(5136.00));
+        send(post(url), front, changeBody(in, in.plusDays(1), null, false)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.roomSubtotal").value(1600.00)); // a third of 4,800
+        send(post(url), front, changeBody(in, in.plusDays(1), null, false)).andExpect(status().isBadRequest());
+        send(post(url), front, changeBody(today().minusDays(1), in, null, false)).andExpect(status().isBadRequest());
+        send(post(url), token("housekeeping", "house123"), changeBody(in, in.plusDays(2), null, false)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void aRoomTakenByAnotherBookingCannotBeChosen() throws Exception {
+        String front = token("frontdesk", "front123");
+        LocalDate in = today().plusMonths(18);
+        Reservation a = staffBooking("DLX", in, in.plusDays(1));
+        Reservation b = staffBooking("DLX", in, in.plusDays(1));
+        String url = "/api/v1/reservations/" + a.getId();
+        send(post(url + "/change"), front, changeBody(in, in.plusDays(1), b.getRoom().getId(), false)).andExpect(status().isConflict());
+        send(get(url + "/room-options").param("checkIn", in.toString()).param("checkOut", in.plusDays(1).toString()), front, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", not(hasItem(b.getRoom().getId().intValue()))))
+                .andExpect(jsonPath("$[*].id", hasItem(a.getRoom().getId().intValue())));
+    }
+
+    @Test
+    void onlyAManagerMovesAGuestToAnotherTypeAtTheOldPrice() throws Exception {
+        LocalDate in = today().plusMonths(19);
+        Reservation r = staffBooking("STD", in, in.plusDays(1));
+        Long suite = rooms.findByRoomNumber("501").orElseThrow().getId();
+        String url = "/api/v1/reservations/" + r.getId() + "/change";
+        send(post(url), token("frontdesk", "front123"), changeBody(in, in.plusDays(1), suite, true)).andExpect(status().isForbidden());
+        send(post(url), token("admin", "admin123"), changeBody(in, in.plusDays(1), suite, true)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.roomType.code").value("FAM"))
+                .andExpect(jsonPath("$.totalAmount").value(r.getTotalAmount().doubleValue()));
+    }
+
+    @Test
+    void anInHouseGuestMovesRoomAndTheOldOneNeedsCleaning() throws Exception {
+        String front = token("frontdesk", "front123");
+        Reservation r = reservation("BF-202601"); // in house, STD
+        Room old = r.getRoom();
+        String url = "/api/v1/reservations/" + r.getId();
+        send(post(url + "/change"), front, changeBody(r.getCheckInDate().plusDays(1), r.getCheckOutDate().plusDays(1), null, false))
+                .andExpect(status().isConflict());
+        JsonNode options = body(send(get(url + "/room-options").param("checkIn", r.getCheckInDate().toString())
+                .param("checkOut", r.getCheckOutDate().toString()), front, null).andExpect(status().isOk()));
+        Long target = null;
+        for (JsonNode o : options) if (o.get("id").asLong() != old.getId()) target = o.get("id").asLong();
+        assertNotNull(target);
+        send(post(url + "/change"), front, changeBody(r.getCheckInDate(), r.getCheckOutDate(), target, false)).andExpect(status().isOk());
+        Room left = rooms.findById(old.getId()).orElseThrow();
+        assertEquals(Enums.RoomStatus.AVAILABLE, left.getStatus());
+        assertEquals(Enums.HousekeepingStatus.DIRTY, left.getHousekeepingStatus());
+        assertEquals(Enums.RoomStatus.OCCUPIED, rooms.findById(target).orElseThrow().getStatus());
+    }
+
+    @Test
+    void movingALateBookingDoesNotBringBackFreeCancellation() throws Exception {
+        String front = token("frontdesk", "front123");
+        Reservation late = staffBooking("PRE", today().plusDays(1), today().plusDays(2));
+        LocalDate until = late.getFreeCancelUntil();
+        assertTrue(until.isBefore(today()));
+        LocalDate in = today().plusMonths(20);
+        send(post("/api/v1/reservations/" + late.getId() + "/change"), front, changeBody(in, in.plusDays(1), null, false)).andExpect(status().isOk());
+        assertEquals(until, reservation(late.getConfirmationCode()).getFreeCancelUntil());
+    }
+
+    // ---- what each role may see and do
+
+    @Test
+    void theFrontDeskSeesOnlyTheEndOfAnIdNumberAndCannotOverwriteItWithTheMask() throws Exception {
+        String front = token("frontdesk", "front123");
+        String admin = token("admin", "admin123");
+        long id = reservation("BF-202603").getGuest().getId();
+        for (String url : List.of("/api/v1/guests", "/api/v1/reservations", "/api/v1/reservations/" + reservation("BF-202603").getId())) {
+            assertFalse(send(get(url), front, null).andReturn().getResponse().getContentAsString().contains("AB8899123"), url);
+            assertTrue(send(get(url), admin, null).andReturn().getResponse().getContentAsString().contains("AB8899123"), url);
+        }
+        send(put("/api/v1/guests/" + id), front, "{\"idNumber\":\"*****9123\",\"notes\":\"x\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.idNumber").value("*****9123"));
+        assertEquals("AB8899123", guests.findById(id).orElseThrow().getIdNumber());
+    }
+
+    @Test
+    void theFrontDeskSeesOnlyItsOwnShift() throws Exception {
+        String front = token("frontdesk", "front123");
+        for (String url : List.of("overview", "night-audit", "export/csv")) {
+            send(get("/api/v1/reports/" + url), front, null).andExpect(status().isForbidden());
+        }
+        Reservation r = staffBooking("DLX", today().plusMonths(21), today().plusMonths(21).plusDays(1));
+        send(post("/api/v1/payments"), front, "{\"reservationId\":%d,\"amount\":321,\"method\":\"CASH\"}".formatted(r.getId())).andExpect(status().isOk());
+        send(get("/api/v1/reports/my-shift"), front, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.payments[*].confirmationCode", hasItem(r.getConfirmationCode())))
+                .andExpect(jsonPath("$.byMethod.CASH", greaterThanOrEqualTo(321.0)));
+        send(get("/api/v1/reports/my-shift"), token("admin", "admin123"), null)
+                .andExpect(jsonPath("$.payments[*].confirmationCode", not(hasItem(r.getConfirmationCode()))));
+    }
+
+    @Test
+    void aLargeSlipNeedsAManager() throws Exception {
+        Reservation r = staffBooking("PRE", today().plusMonths(22), today().plusMonths(22).plusDays(1));
+        String front = token("frontdesk", "front123");
+        String large = "/api/v1/payments/" + payBySlip(r, new BigDecimal("10000")) + "/verify";
+        String small = "/api/v1/payments/" + payBySlip(r, new BigDecimal("999.99")) + "/verify";
+        send(patch(large), front, "{}").andExpect(status().isForbidden()).andExpect(jsonPath("$.message", containsString("10000")));
+        send(patch(small), front, "{}").andExpect(status().isOk());
+        send(patch(large), token("admin", "admin123"), "{}").andExpect(status().isOk());
+        send(get("/api/v1/booking-policy"), null, null).andExpect(jsonPath("$.frontDeskSlipLimit").doesNotExist());
+    }
+
+    @Test
+    void housekeepingTakesStockButCorrectionsWaitForAManager() throws Exception {
+        String hk = token("housekeeping", "house123");
+        String admin = token("admin", "admin123");
+        JsonNode item = body(send(get("/api/v1/inventory"), hk, null)).get(0);
+        long id = item.get("id").asLong();
+        int stock = item.get("stockQty").asInt();
+        String url = "/api/v1/inventory/";
+        send(post(url + id + "/adjust"), hk, "{\"deltaQty\":5,\"reason\":\"x\"}").andExpect(status().isForbidden());
+        send(post(url + id + "/withdraw"), hk, "{\"quantity\":0,\"reason\":\"x\"}").andExpect(status().isBadRequest());
+        send(post(url + id + "/withdraw"), hk, "{\"quantity\":1,\"reason\":\"ห้อง 201\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.stockQty").value(stock - 1));
+        long request = body(send(post(url + id + "/adjustments"), hk, "{\"deltaQty\":5,\"reason\":\"นับใหม่\"}")
+                .andExpect(status().isOk())).get("id").asLong();
+        send(get("/api/v1/inventory"), hk, null).andExpect(jsonPath("$[0].stockQty").value(stock - 1));
+        send(patch(url + "adjustments/" + request + "/approve"), hk, null).andExpect(status().isForbidden());
+        send(patch(url + "adjustments/" + request + "/approve"), admin, null).andExpect(status().isOk());
+        send(patch(url + "adjustments/" + request + "/approve"), admin, null).andExpect(status().isConflict());
+        send(get("/api/v1/inventory"), hk, null).andExpect(jsonPath("$[0].stockQty").value(stock + 4));
+    }
+
     // ---- reports
 
     @Test

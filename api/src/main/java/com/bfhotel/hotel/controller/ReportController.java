@@ -11,6 +11,7 @@ import com.bfhotel.hotel.repository.RefundRepository;
 import com.bfhotel.hotel.repository.ReservationChargeRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
 import com.bfhotel.hotel.repository.RoomRepository;
+import com.bfhotel.hotel.service.AuditLogService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -25,6 +26,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -32,7 +34,7 @@ import java.util.*;
 
 @RestController
 @RequestMapping("/api/v1/reports")
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
 public class ReportController {
     private final ReservationRepository reservationRepo;
     private final PaymentRepository paymentRepo;
@@ -40,6 +42,7 @@ public class ReportController {
     private final MaintenanceTicketRepository maintenanceRepo;
     private final ReservationChargeRepository chargeRepo;
     private final RefundRepository refundRepo;
+    private final AuditLogService auditLogService;
     private final Clock clock;
 
     public ReportController(ReservationRepository reservationRepo,
@@ -48,6 +51,7 @@ public class ReportController {
                             MaintenanceTicketRepository maintenanceRepo,
                             ReservationChargeRepository chargeRepo,
                             RefundRepository refundRepo,
+                            AuditLogService auditLogService,
                             Clock clock) {
         this.reservationRepo = reservationRepo;
         this.paymentRepo = paymentRepo;
@@ -55,6 +59,7 @@ public class ReportController {
         this.maintenanceRepo = maintenanceRepo;
         this.chargeRepo = chargeRepo;
         this.refundRepo = refundRepo;
+        this.auditLogService = auditLogService;
         this.clock = clock;
     }
 
@@ -169,6 +174,32 @@ public class ReportController {
         m.put("byRoomType", byRoomType);
         m.put("dailyBreakdown", daily);
         return m;
+    }
+
+    public record ShiftPayment(String paymentReference, String confirmationCode, BigDecimal amount,
+                               Enums.PaymentMethod method, Instant receivedAt) {}
+    public record ShiftReport(LocalDate date, BigDecimal totalCollected,
+                              Map<Enums.PaymentMethod, BigDecimal> byMethod, List<ShiftPayment> payments) {}
+
+    /** Payments the signed-in person received, or slips they approved, on one day. */
+    @GetMapping("/my-shift")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
+    public ShiftReport myShift(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        LocalDate day = date != null ? date : LocalDate.now(clock);
+        ZoneId zone = clock.getZone();
+        Map<Enums.PaymentMethod, BigDecimal> byMethod = new EnumMap<>(Enums.PaymentMethod.class);
+        BigDecimal total = BigDecimal.ZERO;
+        List<ShiftPayment> payments = new ArrayList<>();
+        for (Payment p : paymentRepo.findShift(auditLogService.currentUserId(),
+                day.atStartOfDay(zone).toInstant(), day.plusDays(1).atStartOfDay(zone).toInstant())) {
+            total = total.add(p.getAmount());
+            byMethod.merge(p.getMethod(), p.getAmount(), BigDecimal::add);
+            payments.add(new ShiftPayment(p.getPaymentReference(),
+                    reservationRepo.findById(p.getReservationId()).map(Reservation::getConfirmationCode).orElse("-"),
+                    p.getAmount(), p.getMethod(), p.getVerifiedAt()));
+        }
+        return new ShiftReport(day, total, byMethod, payments);
     }
 
     @GetMapping("/night-audit")

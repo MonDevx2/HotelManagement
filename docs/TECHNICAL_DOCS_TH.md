@@ -39,12 +39,13 @@ HotelManagement/
 
 ---
 
-## 2. การจัดการฐานข้อมูลด้วย Flyway (18 ตาราง 3NF)
+## 2. การจัดการฐานข้อมูลด้วย Flyway (19 ตาราง 3NF)
 
 - `api/src/main/resources/db/migration/V1__init_schema.sql` — ตารางหลัก 11 ตาราง (`roles`, `users`, `room_types`, `rooms`, `guests`, `reservations`, `reservation_charges`, `payments`, `maintenance_tickets`, `housekeeping_logs`, `audit_logs`)
 - `api/src/main/resources/db/migration/V2__business_features.sql` — เพิ่มคอลัมน์ `reservations.promo_code`, `payments.slip_data`, `payments.verified_at` และ 5 ตารางใหม่ (`promotions`, `seasonal_rates`, `inventory_items`, `stock_movements`, `notification_logs`)
 - `api/src/main/resources/db/migration/V3__user_token_version.sql` — เพิ่ม `users.token_version` สำหรับยกเลิก JWT ที่ออกไปแล้ว
 - `api/src/main/resources/db/migration/V4__deposits_and_refunds.sql` — เพิ่มคอลัมน์มัดจำ เงื่อนไขยกเลิก และยอดคืนเงินใน `reservations` กับ 2 ตารางใหม่ (`booking_policy`, `refunds`)
+- `api/src/main/resources/db/migration/V5__staff_permissions.sql` — เพิ่มวงเงินอนุมัติสลิปของพนักงานต้อนรับ และตาราง `stock_adjustment_requests`
 - ในโหมด **dev/test (H2)**: `ddl-auto: none` โดยให้ Flyway สร้าง Schema อัตโนมัติ
 - ในโหมด **postgres**: `ddl-auto: validate` โดย Flyway รัน Migration ก่อน Hibernate ตรวจสอบ Schema
 
@@ -90,6 +91,30 @@ HotelManagement/
 - ถ้าอนุมัติสลิปหลังการจองถูกยกเลิก หรือโอนเกินยอด ระบบบันทึกรับเงินแล้วตั้งรายการคืนส่วนเกินให้
 - ระบบไม่ได้โอนเงินเอง ผู้จัดการโอนผ่านธนาคารแล้วบันทึกเลขอ้างอิง
 
+### 3.8 สิทธิ์ของแต่ละบทบาท
+
+| งาน | ADMIN | MANAGER | RECEPTIONIST | HOUSEKEEPING |
+| :--- | :--- | :--- | :--- | :--- |
+| ผังห้อง ความสะอาด แจ้งซ่อม | ได้ | ได้ | ได้ | ได้ |
+| จอง เช็คอิน เช็คเอาท์ เปลี่ยนวันหรือห้อง | ได้ | ได้ | ได้ | ไม่ได้ |
+| ย้ายไปห้องประเภทอื่นโดยคงราคาเดิม | ได้ | ได้ | ไม่ได้ | ไม่ได้ |
+| เลขบัตรหรือพาสปอร์ตแขก | เห็นเต็ม | เห็นเต็ม | เห็น 4 ตัวท้าย | ไม่เห็น |
+| อนุมัติสลิป | ได้ | ได้ | เฉพาะยอดต่ำกว่าที่ตั้งไว้ (เริ่มต้น ฿10,000) | ไม่ได้ |
+| คืนเงิน | ได้ | ได้ | ส่งคำขอ | ไม่ได้ |
+| รายงาน Night Audit และ CSV | ได้ | ได้ | เฉพาะยอดที่ตัวเองรับ | ไม่ได้ |
+| สต็อก | ปรับและอนุมัติ | ปรับและอนุมัติ | ปรับได้ | เบิกได้ ปรับยอดต้องขออนุมัติ |
+| ราคา โปรโมชัน เงื่อนไขมัดจำ | ได้ | ได้ | ดูอย่างเดียว | ไม่ได้ |
+| จัดการบัญชีพนักงาน | ได้ | ดูอย่างเดียว | ไม่ได้ | ไม่ได้ |
+
+- `IdNumberSerializer` ปิดเลขบัตรตอนแปลงเป็น JSON ทุก endpoint จึงได้ผลเหมือนกัน
+- แก้วงเงินสลิปได้ที่ `PUT /booking-policy` ค่า 0 คือไม่จำกัด
+
+### 3.9 เลื่อนวัน ขยายวันพัก และย้ายห้อง
+- `StayChangeService` ล็อกประเภทห้องแบบเดียวกับการจองและเช็คอิน จึงไม่ชนกัน ดูราคาก่อนบันทึกได้ที่ `POST /reservations/{id}/change/quote`
+- คืนเดิมใช้ราคาที่ตกลงไว้ตอนจอง คืนที่เพิ่มและห้องต่างประเภทคิดราคาปัจจุบัน แขกที่เข้าพักแล้วคิดราคาห้องใหม่เฉพาะคืนที่เหลือ
+- ถ้าเลยช่วงยกเลิกฟรีไปแล้ว การเลื่อนวันไม่ทำให้กลับมายกเลิกฟรีได้
+- ถ้ายอดใหม่ต่ำกว่าที่จ่ายไว้ ระบบแจ้งยอดเกิน แต่ไม่สร้างคำขอคืนเงินให้เอง
+
 ---
 
 ## 4. สรุป REST API Endpoints (Spring Boot 4)
@@ -102,11 +127,12 @@ Base URL: `http://localhost:8080/api/v1` · Swagger UI: `/swagger-ui.html`
 | Catalog & Pricing | `GET /room-types`, `GET /availability`, `GET /pricing/quote`, `GET /promotions/validate` | Public |
 | Public Booking & Pay | `POST /reservations/public`, `GET /reservations/lookup`, `GET /payments/promptpay-qr`, `POST /payments/public-slip` | Public |
 | Room & Rate Setup | `POST/PUT/DELETE /room-types`, `POST/PUT /rooms`, `GET/POST/PUT/DELETE /promotions`, `GET/POST/DELETE /seasonal-rates` | ADMIN / MANAGER |
-| Front Desk Ops | `GET/POST /reservations`, `POST /{id}/check-in`, `check-out`, `cancel`, `no-show`, `charges`, `GET/POST/PUT /guests` | ADMIN / MANAGER / RECEPTIONIST |
+| Front Desk Ops | `GET/POST /reservations`, `POST /{id}/check-in`, `check-out`, `change`, `cancel`, `no-show`, `charges`, `GET/POST/PUT /guests` | ADMIN / MANAGER / RECEPTIONIST |
 | Payments & Slips | `GET/POST /payments`, `PATCH /payments/{id}/verify`, `PATCH /payments/{id}/reject` | ADMIN / MANAGER / RECEPTIONIST |
 | Deposits & Refunds | `GET /booking-policy` (Public), `PUT /booking-policy` (ADMIN / MANAGER), `GET /reservations/{id}/cancellation-quote`, `GET/POST /refunds`, `PATCH /refunds/{id}/complete`, `reject` (ADMIN / MANAGER) | ADMIN / MANAGER / RECEPTIONIST |
-| Reports & Export | `GET /reports/overview`, `GET /reports/night-audit`, `GET /reports/export/csv` | ADMIN / MANAGER / RECEPTIONIST |
-| Inventory & Minibar | `GET /inventory`, `GET /inventory/movements`, `POST /inventory`, `POST /inventory/{id}/adjust`, `POST /inventory/charge-folio` | Staff (charge-folio: Front Desk+) |
+| Reports & Export | `GET /reports/overview`, `GET /reports/night-audit`, `GET /reports/export/csv` | ADMIN / MANAGER |
+| My Shift | `GET /reports/my-shift` | ADMIN / MANAGER / RECEPTIONIST |
+| Inventory & Minibar | `GET /inventory`, `GET /inventory/movements`, `POST /inventory`, `POST /inventory/{id}/withdraw`, `adjust`, `adjustments`, `PATCH /inventory/adjustments/{id}/approve`, `reject`, `POST /inventory/charge-folio` | Staff ตามตารางข้อ 3.8 |
 | Notifications | `GET /notifications`, `POST /notifications/reminder/{reservationId}` | ADMIN / MANAGER / RECEPTIONIST |
 | Staff & Audit | `GET /users`, `GET /users/roles`, `POST/PATCH /users`, `POST /users/{id}/reset-password`, `GET /audit-logs` | ADMIN / MANAGER |
 

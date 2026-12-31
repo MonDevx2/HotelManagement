@@ -18,7 +18,7 @@ import java.util.*;
 
 @Service
 public class PricingService {
-    private static final int MAX_NIGHTS = 90;
+    static final int MAX_NIGHTS = 90;
     private final BigDecimal taxRate;
     private final SeasonalRateRepository seasonalRateRepo;
     private final PromotionRepository promotionRepo;
@@ -67,20 +67,11 @@ public class PricingService {
 
         for (int i = 0; i < nights; i++) {
             LocalDate stayNight = checkIn.plusDays(i);
-            BigDecimal bestMultiplier = BigDecimal.ONE;
-            String bestSeasonName = null;
-            for (SeasonalRate sr : activeSeasons) {
-                boolean matchesType = sr.getRoomType() == null || sr.getRoomType().getId().equals(rt.getId());
-                boolean matchesDate = !stayNight.isBefore(sr.getStartDate()) && !stayNight.isAfter(sr.getEndDate());
-                if (matchesType && matchesDate && sr.getPriceMultiplier().compareTo(bestMultiplier) > 0) {
-                    bestMultiplier = sr.getPriceMultiplier();
-                    bestSeasonName = sr.getName() + " (×" + sr.getPriceMultiplier().stripTrailingZeros().toPlainString() + ")";
-                }
+            SeasonalRate season = seasonFor(activeSeasons, rt, stayNight);
+            if (season != null) {
+                appliedSeasons.add(season.getName() + " (×" + season.getPriceMultiplier().stripTrailingZeros().toPlainString() + ")");
             }
-            if (bestSeasonName != null) appliedSeasons.add(bestSeasonName);
-            roomSubtotal = roomSubtotal.add(
-                    rt.getBasePrice().multiply(bestMultiplier).setScale(2, RoundingMode.HALF_UP)
-            );
+            roomSubtotal = roomSubtotal.add(nightPrice(rt, season));
         }
 
         BigDecimal seasonalAdjustment = roomSubtotal.subtract(baseSubtotal);
@@ -141,6 +132,33 @@ public class PricingService {
                 total,
                 matchedPromo
         );
+    }
+
+    /** Today's price of each night from checkIn up to checkOut, before discounts and VAT. */
+    public Map<LocalDate, BigDecimal> nightPrices(RoomType rt, LocalDate checkIn, LocalDate checkOut) {
+        List<SeasonalRate> seasons = seasonalRateRepo.findByActiveTrueOrderByStartDateAsc();
+        Map<LocalDate, BigDecimal> prices = new LinkedHashMap<>();
+        for (LocalDate night = checkIn; night.isBefore(checkOut); night = night.plusDays(1)) {
+            prices.put(night, nightPrice(rt, seasonFor(seasons, rt, night)));
+        }
+        return prices;
+    }
+
+    /** The highest season that raises the price of this night, or null. */
+    private static SeasonalRate seasonFor(List<SeasonalRate> seasons, RoomType rt, LocalDate night) {
+        SeasonalRate best = null;
+        for (SeasonalRate sr : seasons) {
+            boolean matchesType = sr.getRoomType() == null || sr.getRoomType().getId().equals(rt.getId());
+            boolean matchesDate = !night.isBefore(sr.getStartDate()) && !night.isAfter(sr.getEndDate());
+            BigDecimal beat = best == null ? BigDecimal.ONE : best.getPriceMultiplier();
+            if (matchesType && matchesDate && sr.getPriceMultiplier().compareTo(beat) > 0) best = sr;
+        }
+        return best;
+    }
+
+    private static BigDecimal nightPrice(RoomType rt, SeasonalRate season) {
+        BigDecimal multiplier = season == null ? BigDecimal.ONE : season.getPriceMultiplier();
+        return rt.getBasePrice().multiply(multiplier).setScale(2, RoundingMode.HALF_UP);
     }
 
     public Map<String, Object> toResponseMap(QuoteResult q, RoomType rt) {

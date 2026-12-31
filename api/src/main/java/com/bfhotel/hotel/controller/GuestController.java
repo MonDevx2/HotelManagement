@@ -2,6 +2,7 @@ package com.bfhotel.hotel.controller;
 
 import com.bfhotel.hotel.domain.Guest;
 import com.bfhotel.hotel.repository.GuestRepository;
+import com.bfhotel.hotel.security.IdNumberSerializer;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -40,7 +41,9 @@ public class GuestController {
         if (req.getLastName() != null) g.setLastName(req.getLastName());
         if (req.getEmail() != null) g.setEmail(req.getEmail());
         if (req.getPhone() != null) g.setPhone(req.getPhone());
-        if (req.getIdNumber() != null) g.setIdNumber(req.getIdNumber());
+        // Staff who only see the masked number send it back unchanged; that must not overwrite the real one.
+        boolean masked = g.getIdNumber() != null && IdNumberSerializer.mask(g.getIdNumber()).equals(req.getIdNumber());
+        if (req.getIdNumber() != null && !masked) g.setIdNumber(req.getIdNumber());
         if (req.getNationality() != null) g.setNationality(req.getNationality());
         if (req.getVipLevel() != null) g.setVipLevel(req.getVipLevel());
         if (req.getNotes() != null) g.setNotes(req.getNotes());

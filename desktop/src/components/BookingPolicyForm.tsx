@@ -7,13 +7,14 @@ const FIELDS: { key: string; label: string; unit: string; min: number; max: numb
   { key: 'freeCancelDays', label: 'ยกเลิกฟรีก่อนเข้าพักอย่างน้อย', unit: 'วัน', min: 0, max: 90 },
   { key: 'lateCancelFeePercent', label: 'ยกเลิกช้ากว่านั้นหัก', unit: '% ของยอดจอง', min: 0, max: 100 },
   { key: 'noShowFeePercent', label: 'ไม่มาเข้าพักหัก', unit: '% ของยอดจอง', min: 0, max: 100 },
+  { key: 'frontDeskSlipLimit', label: 'สลิปที่ผู้จัดการต้องอนุมัติ ตั้งแต่ (0 = ไม่จำกัด)', unit: 'บาท', min: 0, max: 9999999 },
 ];
 
 export default function BookingPolicyForm({ notify }: { notify: (msg: string) => void }) {
   const [form, setForm] = useState<Record<string, string> | null>(null);
 
   useEffect(() => {
-    apiRequest('GET', '/api/v1/booking-policy')
+    apiRequest('GET', '/api/v1/booking-policy/staff')
       .then((p) => setForm(Object.fromEntries(FIELDS.map((f) => [f.key, String(p[f.key])]))))
       .catch((e) => notify(e.message));
   }, [notify]);
@@ -33,7 +34,7 @@ export default function BookingPolicyForm({ notify }: { notify: (msg: string) =>
   return (
     <form onSubmit={save} className="max-w-xl space-y-4 rounded-2xl border bg-white p-6 shadow-sm">
       <div>
-        <h3 className="text-sm font-bold text-navy-900">มัดจำและการยกเลิก</h3>
+        <h3 className="text-sm font-bold text-navy-900">มัดจำ การยกเลิก และการอนุมัติสลิป</h3>
         <p className="mt-1 text-xs text-slate-500">ใช้กับการจองที่สร้างหลังจากนี้ การจองเดิมยังใช้เงื่อนไขตอนที่จอง ค่าธรรมเนียมจะหักไม่เกินเงินที่ลูกค้าจ่ายไว้</p>
       </div>
       {FIELDS.map((f) => (
@@ -41,7 +42,7 @@ export default function BookingPolicyForm({ notify }: { notify: (msg: string) =>
           {f.label}
           <span className="flex shrink-0 items-center gap-2 font-normal">
             <input required type="number" min={f.min} max={f.max} value={form[f.key]} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-              className="w-20 rounded-xl border px-3 py-2 text-right text-sm" />
+              className="w-28 rounded-xl border px-3 py-2 text-right text-sm" />
             <span className="w-24">{f.unit}</span>
           </span>
         </label>

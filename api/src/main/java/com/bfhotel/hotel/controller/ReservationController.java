@@ -5,8 +5,10 @@ import com.bfhotel.hotel.repository.PaymentRepository;
 import com.bfhotel.hotel.repository.RefundRepository;
 import com.bfhotel.hotel.repository.ReservationChargeRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
+import com.bfhotel.hotel.security.StaffRoles;
 import com.bfhotel.hotel.service.RefundService;
 import com.bfhotel.hotel.service.ReservationService;
+import com.bfhotel.hotel.service.StayChangeService;
 import com.bfhotel.hotel.util.PhoneUtil;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -30,6 +32,7 @@ public class ReservationController {
     private final ReservationChargeRepository chargeRepo;
     private final PaymentRepository paymentRepo;
     private final ReservationService reservationService;
+    private final StayChangeService stayChangeService;
     private final RefundRepository refundRepo;
     private final RefundService refundService;
 
@@ -37,12 +40,14 @@ public class ReservationController {
                                  ReservationChargeRepository chargeRepo,
                                  PaymentRepository paymentRepo,
                                  ReservationService reservationService,
+                                 StayChangeService stayChangeService,
                                  RefundRepository refundRepo,
                                  RefundService refundService) {
         this.reservationRepo = reservationRepo;
         this.chargeRepo = chargeRepo;
         this.paymentRepo = paymentRepo;
         this.reservationService = reservationService;
+        this.stayChangeService = stayChangeService;
         this.refundRepo = refundRepo;
         this.refundService = refundService;
     }
@@ -68,6 +73,12 @@ public class ReservationController {
     public record CheckInRequest(Long roomId) {}
     public record CheckOutRequest(boolean allowUnpaid, @Size(max = 500) String reason) {}
     public record CloseBody(@Size(max = 500) String reason, BigDecimal refundAmount, @Size(max = 200) String payoutDetails) {}
+    public record ChangeBody(@NotNull LocalDate checkInDate, @NotNull LocalDate checkOutDate, Long roomId,
+                             boolean keepPrice, @Size(max = 300) String reason) {
+        StayChangeService.Change toChange() {
+            return new StayChangeService.Change(checkInDate, checkOutDate, roomId, keepPrice, reason);
+        }
+    }
     public record ChargeRequest(
             @NotNull Enums.ChargeCategory category,
             @NotBlank @Size(max = 200) String description,
@@ -143,7 +154,7 @@ public class ReservationController {
                                 Authentication auth) {
         boolean allowUnpaid = req != null && req.allowUnpaid();
         if (allowUnpaid) {
-            if (!isManager(auth)) {
+            if (!StaffRoles.isManager(auth)) {
                 throw new AccessDeniedException("ต้องให้ผู้จัดการอนุมัติเช็คเอาท์ที่ยังมียอดค้าง");
             }
             if (req.reason() == null || req.reason().isBlank()) {
@@ -156,13 +167,34 @@ public class ReservationController {
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
     public Reservation cancel(@PathVariable Long id, @Valid @RequestBody(required = false) CloseBody req, Authentication auth) {
-        return reservationService.cancel(id, closeRequest(req), isManager(auth));
+        return reservationService.cancel(id, closeRequest(req), StaffRoles.isManager(auth));
     }
 
     @PostMapping("/{id}/no-show")
     @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
     public Reservation noShow(@PathVariable Long id, @Valid @RequestBody(required = false) CloseBody req, Authentication auth) {
-        return reservationService.markNoShow(id, closeRequest(req), isManager(auth));
+        return reservationService.markNoShow(id, closeRequest(req), StaffRoles.isManager(auth));
+    }
+
+    /** Shows the new price and room before anything changes. */
+    @PostMapping("/{id}/change/quote")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
+    public StayChangeService.Quote quoteChange(@PathVariable Long id, @Valid @RequestBody ChangeBody req) {
+        return stayChangeService.quote(id, req.toChange());
+    }
+
+    /** New dates, a longer stay or another room. */
+    @PostMapping("/{id}/change")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
+    public Reservation change(@PathVariable Long id, @Valid @RequestBody ChangeBody req, Authentication auth) {
+        return stayChangeService.change(id, req.toChange(), StaffRoles.isManager(auth));
+    }
+
+    @GetMapping("/{id}/room-options")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
+    public List<StayChangeService.RoomOption> roomOptions(@PathVariable Long id, @RequestParam LocalDate checkIn,
+                                                          @RequestParam LocalDate checkOut) {
+        return stayChangeService.roomOptions(id, checkIn, checkOut);
     }
 
     /** What the guest gets back if the booking is closed now. */
@@ -176,11 +208,6 @@ public class ReservationController {
     private static ReservationService.CloseRequest closeRequest(CloseBody b) {
         return b == null ? new ReservationService.CloseRequest(null, null, null)
                 : new ReservationService.CloseRequest(b.reason(), b.refundAmount(), b.payoutDetails());
-    }
-
-    private static boolean isManager(Authentication auth) {
-        return auth.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_MANAGER".equals(a.getAuthority()));
     }
 
     @PostMapping("/{id}/charges")

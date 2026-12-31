@@ -5,6 +5,7 @@ import com.bfhotel.hotel.domain.Payment;
 import com.bfhotel.hotel.domain.Reservation;
 import com.bfhotel.hotel.repository.PaymentRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
+import com.bfhotel.hotel.security.StaffRoles;
 import com.bfhotel.hotel.service.ReservationService;
 import com.bfhotel.hotel.util.PromptPayUtil;
 import jakarta.validation.Valid;
@@ -13,6 +14,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -89,13 +91,13 @@ public class PaymentController {
 
     @PatchMapping("/{id}/verify")
     @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
-    public Payment verify(@PathVariable Long id, @RequestBody(required = false) VerifyRequest req) {
-        return reservationService.verifyPayment(id, true, req != null ? req.note() : null);
+    public Payment verify(@PathVariable Long id, @RequestBody(required = false) VerifyRequest req, Authentication auth) {
+        return reservationService.verifyPayment(id, true, req != null ? req.note() : null, StaffRoles.isManager(auth));
     }
 
     @PatchMapping("/{id}/reject")
     @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
-    public Payment reject(@PathVariable Long id, @RequestBody(required = false) VerifyRequest req) {
-        return reservationService.verifyPayment(id, false, req != null ? req.note() : null);
+    public Payment reject(@PathVariable Long id, @RequestBody(required = false) VerifyRequest req, Authentication auth) {
+        return reservationService.verifyPayment(id, false, req != null ? req.note() : null, StaffRoles.isManager(auth));
     }
 }
