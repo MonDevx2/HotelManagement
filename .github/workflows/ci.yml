@@ -1,0 +1,142 @@
+name: CI
+
+# Every push and pull request is tested and packaged. A push to master that passes
+# also publishes a GitHub Release with the next version.
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+# One run at a time per branch, so two quick merges cannot claim the same version.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    name: Next version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+      version: ${{ steps.next.outputs.version }}
+      previous: ${{ steps.next.outputs.previous }}
+      skip: ${{ steps.next.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: next
+        run: scripts/next-version.sh 1.0.0
+
+  api:
+    name: Spring Boot API (Test & JAR)
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: api/pom.xml
+      - run: mvn -B verify
+        working-directory: api
+      - run: mv api/target/hotel-api-1.0.0.jar "bfhotel-api-${{ needs.version.outputs.tag }}.jar"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: api
+          path: bfhotel-api-*.jar
+          if-no-files-found: error
+
+  web:
+    name: Next.js Web
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      NAME: bfhotel-web-${{ needs.version.outputs.tag }}
+      # Baked into the build. Set the API_URL repository variable for a real server.
+      NEXT_PUBLIC_API_URL: ${{ vars.API_URL || 'http://localhost:8080' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+      # Run it with: npm ci --omit=dev && npm start
+      - name: Package
+        run: |
+          mkdir "$NAME"
+          rm -rf web/.next/cache
+          cp -r web/.next web/public web/package.json web/package-lock.json web/next.config.mjs "$NAME"
+          tar -czf "$NAME.tar.gz" "$NAME"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: bfhotel-web-*.tar.gz
+          if-no-files-found: error
+
+  desktop:
+    name: Front Desk (Windows installer)
+    needs: version
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Build installer
+        working-directory: desktop
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          npm ci
+          npx tauri build --bundles nsis --config "{\"version\":\"$VERSION\"}"
+          mv src-tauri/target/release/bundle/nsis/*.exe "../bfhotel-frontdesk-v$VERSION-windows-x64-setup.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop
+          path: bfhotel-frontdesk-*.exe
+          if-no-files-found: error
+
+  # Pull requests stop before this job: they only prove that the packages build.
+  release:
+    name: GitHub Release
+    needs: [version, api, web, desktop]
+    if: github.event_name == 'push' && needs.version.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
+        run: |
+          args=(--title "$TAG" --target "$GITHUB_SHA" --generate-notes)
+          if [[ -n "$PREVIOUS" ]]; then args+=(--notes-start-tag "$PREVIOUS"); fi
+          gh release create "$TAG" "${args[@]}" \
+            dist/* \
+            docs/BFhotel-README-TH.pdf

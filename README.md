@@ -214,7 +214,21 @@ cd desktop && npm install && npm run build
 cd src-tauri && cargo check
 ```
 
-GitHub Actions รัน CodeQL สแกนโค้ดทุกครั้งที่ push ก่อนขึ้น production ให้เปลี่ยน `JWT_SECRET` และรหัสผ่านบัญชีทดสอบ ปิด `H2_CONSOLE` และจำกัด `CORS_ALLOWED_ORIGINS` ให้เหลือเฉพาะโดเมนที่ใช้จริง
+ก่อนขึ้น production ให้เปลี่ยน `JWT_SECRET` และรหัสผ่านบัญชีทดสอบ ปิด `H2_CONSOLE` และจำกัด `CORS_ALLOWED_ORIGINS` ให้เหลือเฉพาะโดเมนที่ใช้จริง
+
+## Release อัตโนมัติ
+
+ทุกครั้งที่ merge เข้า `master` GitHub Actions จะรันเทสต์ build แล้วออก Release ใหม่ให้เอง โดยเริ่มที่ v1.0.0 ถ้ามีขั้นตอนไหนไม่ผ่านจะไม่ออก Release ส่วน Pull Request จะรันแค่เทสต์กับ build
+
+| ข้อความ commit | เลขเวอร์ชันที่เพิ่ม |
+| :--- | :--- |
+| `feat!:` หรือมี `BREAKING CHANGE:` | major เช่น v1.2.3 เป็น v2.0.0 |
+| `feat:` | minor เช่น v1.2.3 เป็น v1.3.0 |
+| อื่น ๆ | patch เช่น v1.2.3 เป็น v1.2.4 |
+
+ไฟล์ใน Release: API แบบ JAR (Java 21), เว็บลูกค้า (รันด้วย `npm ci --omit=dev && npm start`), ตัวติดตั้งแอป Front Desk สำหรับ Windows และเอกสาร PDF
+
+ถ้ามีเซิร์ฟเวอร์จริง ให้ตั้ง repository variable ชื่อ `API_URL` เว็บใน Release จะใช้ค่านี้แทน `http://localhost:8080`
 
 ## เอกสารประกอบ
 
