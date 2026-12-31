@@ -18,7 +18,7 @@ export default function LookupPage() {
   const { lang } = useLang();
   const t = T[lang];
 
-  const [code, setCode] = useState('BF-202604');
+  const [code, setCode] = useState('');
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -28,7 +28,7 @@ export default function LookupPage() {
     setError('');
     setLoading(true);
     try {
-      const res = await lookupReservation(code.trim(), phone.trim() || undefined);
+      const res = await lookupReservation(code.trim(), phone.trim());
       setData(res);
     } catch (err: any) {
       setData(null);
@@ -59,7 +59,7 @@ export default function LookupPage() {
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-600">{t.lookupPhone}</label>
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="084-456-7890"
+          <input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="084-456-7890"
             className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
         </div>
         <button type="submit" disabled={loading}

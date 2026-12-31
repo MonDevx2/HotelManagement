@@ -13,3 +13,15 @@ spring:
   h2:
     console:
       enabled: false
+
+app:
+  jwt:
+    allow-generated-secret: false
+  seed:
+    demo: ${SEED_DEMO_DATA:false}
+
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}

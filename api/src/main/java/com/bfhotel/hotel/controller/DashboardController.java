@@ -7,12 +7,14 @@ import com.bfhotel.hotel.repository.PaymentRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
 import com.bfhotel.hotel.repository.RoomRepository;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,17 +28,20 @@ public class DashboardController {
     private final ReservationRepository reservationRepo;
     private final PaymentRepository paymentRepo;
     private final MaintenanceTicketRepository maintenanceRepo;
+    private final Clock clock;
 
     public DashboardController(RoomRepository roomRepo, ReservationRepository reservationRepo,
-                               PaymentRepository paymentRepo, MaintenanceTicketRepository maintenanceRepo) {
+                               PaymentRepository paymentRepo, MaintenanceTicketRepository maintenanceRepo,
+                               Clock clock) {
         this.roomRepo = roomRepo;
         this.reservationRepo = reservationRepo;
         this.paymentRepo = paymentRepo;
         this.maintenanceRepo = maintenanceRepo;
+        this.clock = clock;
     }
 
     @GetMapping("/summary")
-    public Map<String, Object> summary() {
+    public Map<String, Object> summary(Authentication auth) {
         long totalRooms = roomRepo.countByActiveTrue();
         long available = roomRepo.countByActiveTrueAndStatus(Enums.RoomStatus.AVAILABLE);
         long occupied = roomRepo.countByActiveTrueAndStatus(Enums.RoomStatus.OCCUPIED);
@@ -48,7 +53,7 @@ public class DashboardController {
                 : BigDecimal.valueOf((occupied + reserved) * 100.0 / totalRooms)
                         .setScale(1, RoundingMode.HALF_UP).doubleValue();
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         long arrivalsToday = reservationRepo.countByCheckInDateAndStatusIn(today,
                 List.of(Enums.ReservationStatus.PENDING, Enums.ReservationStatus.CONFIRMED));
         long departuresToday = reservationRepo.countByCheckOutDateAndStatusIn(today,
@@ -72,7 +77,11 @@ public class DashboardController {
         m.put("occupancyRate", occupancyRate);
         m.put("arrivalsToday", arrivalsToday);
         m.put("departuresToday", departuresToday);
-        m.put("totalRevenue", totalRevenue);
+        boolean housekeeping = auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_HOUSEKEEPING".equals(a.getAuthority()));
+        if (!housekeeping) {
+            m.put("totalRevenue", totalRevenue);
+        }
         m.put("openMaintenanceTickets", openTickets);
         return m;
     }

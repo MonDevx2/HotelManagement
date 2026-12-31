@@ -31,6 +31,7 @@ import {
   login,
   setApiBaseUrl,
   setAuthToken,
+  localDate,
 } from './lib/bridge';
 import ReportsTab from './components/ReportsTab';
 import InventoryTab from './components/InventoryTab';
@@ -118,14 +119,16 @@ export default function App() {
     firstName: '',
     lastName: '',
     phone: '',
-    checkInDate: new Date().toISOString().split('T')[0],
-    checkOutDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0],
+    checkInDate: localDate(),
+    checkOutDate: localDate(2),
     adults: 2,
     promoCode: '',
     source: 'WALK_IN',
   });
 
   // Payment Modal & Slip Preview
+  const [unpaidCheckout, setUnpaidCheckout] = useState<any>(null);
+  const [unpaidReason, setUnpaidReason] = useState('');
   const [payModal, setPayModal] = useState<any>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('PROMPTPAY');
@@ -233,21 +236,43 @@ export default function App() {
   }
 
   async function handleCheckIn(id: number) {
-    await apiRequest('POST', `/api/v1/reservations/${id}/check-in`, {});
-    notify('เช็คอินสำเร็จ!');
-    loadAll();
+    try {
+      const res = await apiRequest('POST', `/api/v1/reservations/${id}/check-in`, {});
+      notify(`เช็คอินสำเร็จ! ห้อง ${res.room.roomNumber}`);
+      loadAll();
+    } catch (err: any) {
+      notify(err.message);
+    }
   }
 
-  async function handleCheckOut(id: number) {
-    await apiRequest('POST', `/api/v1/reservations/${id}/check-out`);
-    notify('เช็คเอาท์สำเร็จ! ห้องถูกตั้งเป็นรอทำความสะอาด');
-    loadAll();
+  async function handleCheckOut(res: any) {
+    if (res.totalAmount > res.paidAmount && (user?.role === 'ADMIN' || user?.role === 'MANAGER')) {
+      setUnpaidReason('');
+      setUnpaidCheckout(res);
+      return;
+    }
+    await checkOut(res.id);
+  }
+
+  async function checkOut(id: number, reason?: string) {
+    try {
+      await apiRequest('POST', `/api/v1/reservations/${id}/check-out`, reason ? { allowUnpaid: true, reason } : {});
+      setUnpaidCheckout(null);
+      notify('เช็คเอาท์สำเร็จ! ห้องถูกตั้งเป็นรอทำความสะอาด');
+      loadAll();
+    } catch (err: any) {
+      notify(err.message);
+    }
   }
 
   async function handleCancel(id: number) {
-    await apiRequest('POST', `/api/v1/reservations/${id}/cancel`);
-    notify('ยกเลิกการจองเรียบร้อย');
-    loadAll();
+    try {
+      await apiRequest('POST', `/api/v1/reservations/${id}/cancel`);
+      notify('ยกเลิกการจองเรียบร้อย');
+      loadAll();
+    } catch (err: any) {
+      notify(err.message);
+    }
   }
 
   async function submitWalkIn(e: React.FormEvent) {
@@ -270,15 +295,19 @@ export default function App() {
 
   async function submitPayment(e: React.FormEvent) {
     e.preventDefault();
-    await apiRequest('POST', '/api/v1/payments', {
-      reservationId: payModal.id,
-      amount: Number(payAmount),
-      method: payMethod,
-      note: `รับชำระผ่าน Front Desk (${user?.fullName})`,
-    });
-    setPayModal(null);
-    notify('บันทึกการชำระเงินเรียบร้อย!');
-    loadAll();
+    try {
+      await apiRequest('POST', '/api/v1/payments', {
+        reservationId: payModal.id,
+        amount: Number(payAmount),
+        method: payMethod,
+        note: `รับชำระผ่าน Front Desk (${user?.fullName})`,
+      });
+      setPayModal(null);
+      notify('บันทึกการชำระเงินเรียบร้อย!');
+      loadAll();
+    } catch (err: any) {
+      notify(err.message);
+    }
   }
 
   async function handleVerifyPayment(id: number, approve: boolean) {
@@ -511,7 +540,7 @@ export default function App() {
                 <StatCard label="อัตราเข้าพัก (Occupancy)" value={`${summary.occupancyRate}%`} sub={`${summary.occupiedRooms + summary.reservedRooms}/${summary.totalRooms} ห้อง`} color="bg-navy-900 text-gold-400" />
                 <StatCard label="ห้องว่างพร้อมขาย" value={summary.availableRooms} sub={`รอทำความสะอาด ${summary.dirtyRooms} ห้อง`} color="bg-emerald-600 text-white" />
                 <StatCard label="เช็คอิน / เช็คเอาท์วันนี้" value={`${summary.arrivalsToday} / ${summary.departuresToday}`} sub={`ใบแจ้งซ่อมค้าง ${summary.openMaintenanceTickets} งาน`} color="bg-amber-500 text-white" />
-                <StatCard label="รายรับรวมที่ชำระแล้ว" value={formatTHB(summary.totalRevenue)} sub={pendingSlipCount > 0 ? `สลิปรอตรวจสอบ ${pendingSlipCount} รายการ` : 'ยอดรวมจากระบบการชำระเงิน'} color="bg-sky-600 text-white" />
+                {summary.totalRevenue != null && <StatCard label="รายรับรวมที่ชำระแล้ว" value={formatTHB(summary.totalRevenue)} sub={pendingSlipCount > 0 ? `สลิปรอตรวจสอบ ${pendingSlipCount} รายการ` : 'ยอดรวมจากระบบการชำระเงิน'} color="bg-sky-600 text-white" />}
               </div>
 
               {canFront && (
@@ -596,7 +625,7 @@ export default function App() {
                           <button onClick={() => handleCheckIn(r.id)} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700">เช็คอิน</button>
                         )}
                         {r.status === 'CHECKED_IN' && (
-                          <button onClick={() => handleCheckOut(r.id)} className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-600">เช็คเอาท์</button>
+                          <button onClick={() => handleCheckOut(r)} className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-600">เช็คเอาท์</button>
                         )}
                         <button onClick={() => openFolio(r.id)}
                           className="inline-flex items-center gap-1 rounded-lg bg-navy-900 px-2.5 py-1 text-[11px] font-semibold text-gold-400 hover:bg-navy-800">
@@ -711,6 +740,25 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {/* Check-out with a balance: managers only */}
+      {unpaidCheckout && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form onSubmit={(e) => { e.preventDefault(); checkOut(unpaidCheckout.id, unpaidReason.trim()); }}
+            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-6 shadow-2xl">
+            <h3 className="text-base font-bold text-navy-900">{unpaidCheckout.confirmationCode} ยังมียอดค้างชำระ</h3>
+            <p className="text-sm text-slate-600">
+              ค้างอยู่ <strong className="text-rose-600">{formatTHB(unpaidCheckout.totalAmount - unpaidCheckout.paidAmount)}</strong> ถ้าจะให้เช็คเอาท์เลย กรุณาระบุเหตุผล ระบบจะบันทึกชื่อผู้อนุมัติไว้
+            </p>
+            <textarea required maxLength={500} rows={3} value={unpaidReason} onChange={(e) => setUnpaidReason(e.target.value)}
+              placeholder="เช่น บริษัทวางบิลภายหลัง" className="w-full rounded-xl border px-3 py-2 text-sm" />
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setUnpaidCheckout(null)} className="rounded-xl border py-2.5 text-xs font-semibold text-slate-600">กลับไปรับชำระ</button>
+              <button type="submit" disabled={!unpaidReason.trim()} className="rounded-xl bg-amber-500 py-2.5 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-50">เช็คเอาท์ทั้งที่ค้าง</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Slip Preview Modal */}
       {previewSlip && (

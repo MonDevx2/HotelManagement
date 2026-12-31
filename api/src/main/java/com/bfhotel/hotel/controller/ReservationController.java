@@ -5,10 +5,16 @@ import com.bfhotel.hotel.repository.PaymentRepository;
 import com.bfhotel.hotel.repository.ReservationChargeRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
 import com.bfhotel.hotel.service.ReservationService;
+import com.bfhotel.hotel.util.PhoneUtil;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -40,50 +46,49 @@ public class ReservationController {
             @NotNull LocalDate checkOutDate,
             int adults,
             int children,
-            @NotBlank String firstName,
-            @NotBlank String lastName,
-            String email,
-            @NotBlank String phone,
-            String idNumber,
-            String nationality,
-            String specialRequests,
+            @NotBlank @Size(max = 100) String firstName,
+            @NotBlank @Size(max = 100) String lastName,
+            @Size(max = 150) String email,
+            @NotBlank @Size(max = 32) @Pattern(regexp = "(\\D*\\d){9,15}\\D*", message = "กรุณากรอกเบอร์โทรศัพท์ให้ครบ") String phone,
+            @Size(max = 64) String idNumber,
+            @Size(max = 64) String nationality,
+            @Size(max = 1000) String specialRequests,
             String promoCode,
             Enums.ReservationSource source
     ) {}
 
     public record CheckInRequest(Long roomId) {}
+    public record CheckOutRequest(boolean allowUnpaid, @Size(max = 500) String reason) {}
     public record ChargeRequest(
             @NotNull Enums.ChargeCategory category,
-            @NotBlank String description,
+            @NotBlank @Size(max = 200) String description,
             int quantity,
-            @NotNull BigDecimal unitPrice
+            @NotNull @PositiveOrZero BigDecimal unitPrice
     ) {}
 
     @PostMapping("/public")
-    public Reservation createPublicBooking(@Valid @RequestBody BookingRequest req) {
-        return reservationService.createReservation(
+    public PublicViews.ReservationView createPublicBooking(@Valid @RequestBody BookingRequest req) {
+        return PublicViews.ReservationView.of(reservationService.createReservation(
                 req.roomTypeId(), null, req.checkInDate(), req.checkOutDate(),
                 req.adults(), req.children(),
                 req.firstName(), req.lastName(), req.email(), req.phone(),
                 req.idNumber(), req.nationality(), req.specialRequests(),
                 req.promoCode(),
                 Enums.ReservationSource.WEBSITE, Enums.ReservationStatus.CONFIRMED, null
-        );
+        ));
     }
 
     @GetMapping("/lookup")
-    public Map<String, Object> lookup(@RequestParam String code, @RequestParam(required = false) String phone) {
-        Reservation res = reservationRepo.findByConfirmationCodeIgnoreCase(code.trim())
-                .orElseThrow(() -> new NoSuchElementException("ไม่พบรหัสการจอง " + code));
-        if (phone != null && !phone.isBlank()) {
-            String normalizedInput = phone.replaceAll("\\D", "");
-            String normalizedGuest = res.getGuest().getPhone().replaceAll("\\D", "");
-            if (!normalizedInput.isEmpty() && !normalizedGuest.endsWith(normalizedInput)
-                    && !normalizedInput.equals(normalizedGuest)) {
-                throw new NoSuchElementException("เบอร์โทรศัพท์ไม่ตรงกับรายการจอง");
-            }
+    public PublicViews.LookupView lookup(@RequestParam String code, @RequestParam(defaultValue = "") String phone) {
+        String normalizedPhone = PhoneUtil.normalize(phone);
+        if (normalizedPhone.isEmpty()) {
+            throw new IllegalArgumentException("กรุณากรอกเบอร์โทรศัพท์ที่ใช้จอง");
         }
-        return detailMap(res);
+        // Same answer for a wrong code and a wrong phone, so neither can be guessed on its own.
+        Reservation res = reservationRepo.findByConfirmationCodeIgnoreCase(code.trim())
+                .filter(r -> PhoneUtil.normalize(r.getGuest().getPhone()).equals(normalizedPhone))
+                .orElseThrow(() -> new NoSuchElementException("ไม่พบการจองที่ตรงกับรหัสและเบอร์โทรศัพท์นี้"));
+        return new PublicViews.LookupView(PublicViews.ReservationView.of(res), res.getBalanceDue());
     }
 
     @GetMapping
@@ -125,8 +130,20 @@ public class ReservationController {
 
     @PostMapping("/{id}/check-out")
     @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
-    public Reservation checkOut(@PathVariable Long id) {
-        return reservationService.checkOut(id);
+    public Reservation checkOut(@PathVariable Long id, @Valid @RequestBody(required = false) CheckOutRequest req,
+                                Authentication auth) {
+        boolean allowUnpaid = req != null && req.allowUnpaid();
+        if (allowUnpaid) {
+            boolean manager = auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_MANAGER".equals(a.getAuthority()));
+            if (!manager) {
+                throw new AccessDeniedException("ต้องให้ผู้จัดการอนุมัติเช็คเอาท์ที่ยังมียอดค้าง");
+            }
+            if (req.reason() == null || req.reason().isBlank()) {
+                throw new IllegalArgumentException("กรุณาระบุเหตุผลที่ให้เช็คเอาท์ทั้งที่ยังมียอดค้าง");
+            }
+        }
+        return reservationService.checkOut(id, allowUnpaid ? req.reason().trim() : null);
     }
 
     @PostMapping("/{id}/cancel")
@@ -147,7 +164,7 @@ public class ReservationController {
         map.put("reservation", res);
         map.put("charges", chargeRepo.findByReservationIdOrderByChargedAtDesc(res.getId()));
         map.put("payments", paymentRepo.findByReservationIdOrderByPaidAtDesc(res.getId()));
-        map.put("balanceDue", res.getTotalAmount().subtract(res.getPaidAmount()).max(BigDecimal.ZERO));
+        map.put("balanceDue", res.getBalanceDue());
         return map;
     }
 }

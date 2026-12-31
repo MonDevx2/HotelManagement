@@ -33,6 +33,11 @@ public class User {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    /** Copied into every JWT; bumping it signs the user out everywhere. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
@@ -63,6 +68,8 @@ public class User {
     public void setRole(Role role) { this.role = role; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+    public int getTokenVersion() { return tokenVersion; }
+    public void revokeTokens() { this.tokenVersion++; }
     public Instant getLastLoginAt() { return lastLoginAt; }
     public void setLastLoginAt(Instant lastLoginAt) { this.lastLoginAt = lastLoginAt; }
     public Instant getCreatedAt() { return createdAt; }

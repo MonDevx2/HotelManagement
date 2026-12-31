@@ -2,6 +2,9 @@ package com.bfhotel.hotel.config;
 
 import com.bfhotel.hotel.domain.*;
 import com.bfhotel.hotel.repository.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -9,13 +12,20 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.Map;
 
 @Component
 public class DataInitializer implements CommandLineRunner {
+    private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
+    private static final int MIN_ADMIN_PASSWORD = 12;
+    private static final Map<String, String> DEMO_PASSWORDS = Map.of(
+            "admin", "admin123", "manager", "manager123", "frontdesk", "front123", "housekeeping", "house123");
+
     private final RoleRepository roleRepo;
     private final UserRepository userRepo;
     private final RoomTypeRepository roomTypeRepo;
@@ -32,6 +42,10 @@ public class DataInitializer implements CommandLineRunner {
     private final NotificationLogRepository notificationRepo;
     private final AuditLogRepository auditLogRepo;
     private final PasswordEncoder passwordEncoder;
+    private final Clock clock;
+    private final boolean seedDemo;
+    private final String adminUsername;
+    private final String adminPassword;
 
     public DataInitializer(RoleRepository roleRepo, UserRepository userRepo,
                            RoomTypeRepository roomTypeRepo, RoomRepository roomRepo,
@@ -44,7 +58,11 @@ public class DataInitializer implements CommandLineRunner {
                            StockMovementRepository stockMovementRepo,
                            NotificationLogRepository notificationRepo,
                            AuditLogRepository auditLogRepo,
-                           PasswordEncoder passwordEncoder) {
+                           PasswordEncoder passwordEncoder,
+                           Clock clock,
+                           @Value("${app.seed.demo:false}") boolean seedDemo,
+                           @Value("${app.seed.admin-username:admin}") String adminUsername,
+                           @Value("${app.seed.admin-password:}") String adminPassword) {
         this.roleRepo = roleRepo;
         this.userRepo = userRepo;
         this.roomTypeRepo = roomTypeRepo;
@@ -61,17 +79,34 @@ public class DataInitializer implements CommandLineRunner {
         this.notificationRepo = notificationRepo;
         this.auditLogRepo = auditLogRepo;
         this.passwordEncoder = passwordEncoder;
+        this.clock = clock;
+        this.seedDemo = seedDemo;
+        this.adminUsername = adminUsername;
+        this.adminPassword = adminPassword;
     }
 
     @Override
     public void run(String... args) {
-        if (roleRepo.count() > 0) return;
+        if (roleRepo.count() > 0) {
+            if (!seedDemo) warnAboutDemoPasswords();
+            return;
+        }
+        if (!seedDemo && adminPassword.length() < MIN_ADMIN_PASSWORD) {
+            throw new IllegalStateException("The database is empty. Set ADMIN_PASSWORD (at least "
+                    + MIN_ADMIN_PASSWORD + " characters) to create the first admin account.");
+        }
 
         Role adminRole = roleRepo.save(new Role("ADMIN", "ผู้ดูแลระบบ", "สิทธิ์สูงสุดในการจัดการระบบ"));
         Role managerRole = roleRepo.save(new Role("MANAGER", "ผู้จัดการโรงแรม", "จัดการรายงาน ราคาห้อง และการจอง"));
         Role receptionRole = roleRepo.save(new Role("RECEPTIONIST", "พนักงานต้อนรับ", "จัดการเช็คอิน เช็คเอาท์ และการชำระเงิน"));
         Role hkRole = roleRepo.save(new Role("HOUSEKEEPING", "แม่บ้านและช่างซ่อมบำรุง", "อัปเดตสถานะความสะอาด ซ่อมบำรุง และคลังมินิบาร์"));
         roleRepo.save(new Role("CUSTOMER", "ลูกค้า", "สมาชิกจองห้องพักออนไลน์"));
+
+        if (!seedDemo) {
+            saveUser(adminUsername, adminUsername + "@bfhotel.local", adminPassword, "ผู้ดูแลระบบ", null, adminRole);
+            log.info("Created the first admin account '{}'", adminUsername);
+            return;
+        }
 
         User admin = saveUser("admin", "admin@bfhotel.com", "admin123", "สมชาย พัฒนากูล", "081-111-1111", adminRole);
         saveUser("manager", "manager@bfhotel.com", "manager123", "นลินี วงศ์สุวรรณ", "081-222-2222", managerRole);
@@ -141,7 +176,7 @@ public class DataInitializer implements CommandLineRunner {
         Guest g5 = saveGuest("ณัฐวุฒิ", "พรหมมา", "nattawut@example.com", "082-567-8901", "1100400567890", Enums.VipLevel.STANDARD);
         Guest g6 = saveGuest("Sakura", "Tanaka", "sakura.t@example.com", "095-678-9012", "TK991122", Enums.VipLevel.GOLD);
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
 
         Reservation res1 = saveReservation("BF-202601", g1, std, r202, today.minusDays(1), today.plusDays(1), 2, 0,
                 Enums.ReservationStatus.CHECKED_IN, Enums.ReservationSource.WEBSITE, "ขอหมอนเพิ่ม 2 ใบ", front.getId(), true);
@@ -261,6 +296,14 @@ public class DataInitializer implements CommandLineRunner {
         auditLogRepo.save(new AuditLog(admin.getId(), "SYSTEM_INIT", "DATABASE", "V2", "เริ่มต้นข้อมูลตัวอย่างระบบ BFhotel สำเร็จ (Flyway V1+V2)"));
         auditLogRepo.save(new AuditLog(front.getId(), "CHECK_IN", "RESERVATION", "BF-202601", "เช็คอินคุณธนพล เข้าห้อง 202"));
         auditLogRepo.save(new AuditLog(front.getId(), "RECORD_PAYMENT", "PAYMENT", "PAY-202601-01", "รับชำระ PromptPay ฿" + res1.getTotalAmount()));
+    }
+
+    /** Databases first started by an older version still hold the published demo accounts. */
+    private void warnAboutDemoPasswords() {
+        DEMO_PASSWORDS.forEach((username, password) -> userRepo.findByUsername(username)
+                .filter(User::isActive)
+                .filter(u -> passwordEncoder.matches(password, u.getPasswordHash()))
+                .ifPresent(u -> log.warn("Account '{}' still uses its public demo password. Change it now.", username)));
     }
 
     private User saveUser(String username, String email, String rawPass, String fullName, String phone, Role role) {

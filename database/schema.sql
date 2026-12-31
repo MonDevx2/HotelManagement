@@ -1,6 +1,6 @@
 -- ============================================================================
 -- BFhotel Management System - Complete Redesigned Database Schema (3NF, 16 Tables)
--- Synced with Flyway V1__init_schema.sql + V2__business_features.sql
+-- Synced with Flyway V1__init_schema.sql + V2__business_features.sql + V3__user_token_version.sql
 -- Compatible with PostgreSQL 15+ and H2 (MODE=PostgreSQL)
 -- ============================================================================
 
@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
     phone         VARCHAR(32),
     role_id       BIGINT NOT NULL REFERENCES roles(id),
     is_active     BOOLEAN NOT NULL DEFAULT TRUE,
+    token_version INTEGER NOT NULL DEFAULT 0,
     last_login_at TIMESTAMP,
     created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP

@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,17 +33,20 @@ public class PromotionController {
     private final RoomTypeRepository roomTypeRepo;
     private final PricingService pricingService;
     private final AuditLogService auditLogService;
+    private final Clock clock;
 
     public PromotionController(PromotionRepository promotionRepo,
                                SeasonalRateRepository seasonalRateRepo,
                                RoomTypeRepository roomTypeRepo,
                                PricingService pricingService,
-                               AuditLogService auditLogService) {
+                               AuditLogService auditLogService,
+                               Clock clock) {
         this.promotionRepo = promotionRepo;
         this.seasonalRateRepo = seasonalRateRepo;
         this.roomTypeRepo = roomTypeRepo;
         this.pricingService = pricingService;
         this.auditLogService = auditLogService;
+        this.clock = clock;
     }
 
     public record PromoRequest(
@@ -83,7 +87,7 @@ public class PromotionController {
                                         @RequestParam(defaultValue = "0") BigDecimal subtotal) {
         Promotion p = promotionRepo.findByCodeIgnoreCase(code.trim())
                 .orElseThrow(() -> new NoSuchElementException("ไม่พบโค้ดส่วนลด " + code));
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         boolean valid = p.isActive()
                 && !today.isBefore(p.getValidFrom())
                 && !today.isAfter(p.getValidTo())

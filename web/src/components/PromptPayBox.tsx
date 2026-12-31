@@ -6,6 +6,8 @@ import { QrCode, Upload, CheckCircle2, Loader2, AlertCircle } from 'lucide-react
 import { fetchPromptPayQr, formatTHB, submitPaymentSlip, PromptPayResponse } from '@/lib/api';
 import { T, useLang } from '@/lib/i18n';
 
+const MAX_SLIP_BYTES = 2_900_000;
+
 export default function PromptPayBox({
   confirmationCode,
   amount,
@@ -49,6 +51,12 @@ export default function PromptPayBox({
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_SLIP_BYTES) {
+      setSlipData('');
+      setSlipName('');
+      setError(lang === 'th' ? 'ไฟล์สลิปใหญ่เกินไป (ไม่เกิน 3 MB)' : 'The slip image is too large (3 MB at most).');
+      return;
+    }
     setSlipName(file.name);
     setError('');
     const reader = new FileReader();
@@ -125,7 +133,7 @@ export default function PromptPayBox({
               <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-xs font-medium text-slate-600 transition hover:border-gold-400 hover:bg-gold-50/40">
                 <Upload className="h-4 w-4 text-gold-500" />
                 <span className="truncate">{slipName || (lang === 'th' ? 'คลิกเพื่อเลือกไฟล์สลิป...' : 'Click to choose slip image...')}</span>
-                <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
+                <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFileChange} className="hidden" />
               </label>
 
               {slipData && (

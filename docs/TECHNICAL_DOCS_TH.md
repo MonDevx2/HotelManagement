@@ -43,6 +43,7 @@ HotelManagement/
 
 - `api/src/main/resources/db/migration/V1__init_schema.sql` — ตารางหลัก 11 ตาราง (`roles`, `users`, `room_types`, `rooms`, `guests`, `reservations`, `reservation_charges`, `payments`, `maintenance_tickets`, `housekeeping_logs`, `audit_logs`)
 - `api/src/main/resources/db/migration/V2__business_features.sql` — เพิ่มคอลัมน์ `reservations.promo_code`, `payments.slip_data`, `payments.verified_at` และ 5 ตารางใหม่ (`promotions`, `seasonal_rates`, `inventory_items`, `stock_movements`, `notification_logs`)
+- `api/src/main/resources/db/migration/V3__user_token_version.sql` — เพิ่ม `users.token_version` สำหรับยกเลิก JWT ที่ออกไปแล้ว
 - ในโหมด **dev/test (H2)**: `ddl-auto: none` โดยให้ Flyway สร้าง Schema อัตโนมัติ
 - ในโหมด **postgres**: `ddl-auto: validate` โดย Flyway รัน Migration ก่อน Hibernate ตรวจสอบ Schema
 
@@ -69,6 +70,10 @@ HotelManagement/
 ### 3.5 RBAC (`@PreAuthorize`) & Audit Logs
 - แยกสิทธิ์ 4 บทบาทพนักงาน (`ADMIN`, `MANAGER`, `RECEPTIONIST`, `HOUSEKEEPING`) ระดับ Method
 - `AuditLogService` ดึง `uid` จาก JWT Credentials เพื่อบันทึกทุกเหตุการณ์สำคัญ (Login, Change Password, Booking, Check-in/out, Cancel, Payment, Verify Slip, Room/Rate Edit, Inventory Adjust)
+
+- `JwtAuthFilter` อ่านบัญชีจากฐานข้อมูลทุกคำขอ บทบาทที่ใช้จึงเป็นค่าปัจจุบันเสมอ และ Token เดิมใช้ไม่ได้ทันทีเมื่อเปลี่ยนรหัส รีเซ็ตรหัส หรือปิดบัญชี
+- `LoginAttemptService` พักการเข้าสู่ระบบ 15 นาทีเมื่อใส่รหัสผิด 5 ครั้งจากที่อยู่เดียวกัน และ `RateLimitFilter` จำกัดจำนวนคำขอของ endpoint ที่ไม่ต้องล็อกอิน ตัวนับทั้งสองอยู่ในหน่วยความจำ ถ้ารัน API หลายเครื่องต้องย้ายไปเก็บที่ส่วนกลาง
+- Endpoint สาธารณะตอบด้วย `PublicViews` เท่านั้น ไม่ส่ง entity ออกไปโดยตรง
 
 ### 3.6 Notifications (LINE / Email / SMS)
 - `NotificationService` บันทึกประวัติลง `notification_logs` และส่งออกจริงทันทีเมื่อกำหนด Environment Variables:

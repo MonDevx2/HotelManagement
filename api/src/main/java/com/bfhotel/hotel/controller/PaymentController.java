@@ -10,6 +10,7 @@ import com.bfhotel.hotel.util.PromptPayUtil;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -41,7 +42,7 @@ public class PaymentController {
     public record PaymentRequest(@NotNull Long reservationId, @NotNull BigDecimal amount,
                                  @NotNull Enums.PaymentMethod method, String note) {}
     public record SlipSubmissionRequest(@NotBlank String confirmationCode, @NotNull BigDecimal amount,
-                                        Enums.PaymentMethod method, @NotBlank String slipData, String note) {}
+                                        Enums.PaymentMethod method, @NotBlank String slipData, @Size(max = 200) String note) {}
     public record VerifyRequest(String note) {}
 
     @GetMapping("/promptpay-qr")
@@ -49,8 +50,11 @@ public class PaymentController {
                                            @RequestParam(required = false) BigDecimal amount) {
         Reservation res = reservationRepo.findByConfirmationCodeIgnoreCase(code.trim())
                 .orElseThrow(() -> new NoSuchElementException("ไม่พบรหัสการจอง " + code));
-        BigDecimal balanceDue = res.getTotalAmount().subtract(res.getPaidAmount()).max(BigDecimal.ZERO);
-        BigDecimal qrAmount = (amount != null && amount.compareTo(BigDecimal.ZERO) > 0) ? amount : balanceDue;
+        if (res.getStatus() == Enums.ReservationStatus.CANCELLED || res.getStatus() == Enums.ReservationStatus.NO_SHOW) {
+            throw new IllegalStateException("การจองนี้ถูกยกเลิกแล้ว รับชำระไม่ได้");
+        }
+        BigDecimal balanceDue = res.getBalanceDue();
+        BigDecimal qrAmount = (amount != null && amount.signum() > 0) ? amount.min(balanceDue) : balanceDue;
         String payload = PromptPayUtil.generatePayload(promptPayId, qrAmount);
 
         Map<String, Object> m = new LinkedHashMap<>();
@@ -63,9 +67,9 @@ public class PaymentController {
     }
 
     @PostMapping("/public-slip")
-    public Payment submitPublicSlip(@Valid @RequestBody SlipSubmissionRequest req) {
-        return reservationService.submitPublicSlip(
-                req.confirmationCode(), req.amount(), req.method(), req.slipData(), req.note());
+    public PublicViews.PaymentView submitPublicSlip(@Valid @RequestBody SlipSubmissionRequest req) {
+        return PublicViews.PaymentView.of(reservationService.submitPublicSlip(
+                req.confirmationCode(), req.amount(), req.method(), req.slipData(), req.note()));
     }
 
     @GetMapping

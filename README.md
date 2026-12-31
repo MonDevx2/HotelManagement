@@ -121,9 +121,10 @@ HotelManagement/
 
 **วิธีที่ 1: รันทั้งระบบด้วย Docker Compose**
 ```bash
+cp .env.example .env    # แล้วใส่ POSTGRES_PASSWORD, JWT_SECRET และ ADMIN_PASSWORD
 docker compose up --build
 ```
-ได้ PostgreSQL 16, API และเว็บลูกค้า พร้อมกันในคำสั่งเดียว
+ได้ PostgreSQL 16, API และเว็บลูกค้า พร้อมกัน ครั้งแรกระบบจะสร้างบัญชี `admin` ด้วยรหัสจาก `ADMIN_PASSWORD` และยังไม่มีข้อมูลห้อง ถ้าต้องการลองกับข้อมูลตัวอย่าง ให้ตั้ง `SEED_DEMO_DATA=true` ก่อนรันครั้งแรก
 
 **วิธีที่ 2: รันแยกทีละบริการ**
 ```bash
@@ -141,8 +142,7 @@ cd desktop && npm install && npm run tauri:dev
 | :--- | :--- |
 | เว็บลูกค้า | `http://localhost:3000` |
 | REST API | `http://localhost:8080/api/v1` |
-| Swagger UI | `http://localhost:8080/swagger-ui.html` |
-| H2 Console (เฉพาะโหมด Dev) | `http://localhost:8080/h2-console` |
+| Swagger UI (โหมด Dev) | `http://localhost:8080/swagger-ui.html` |
 
 ### บัญชีทดสอบ
 
@@ -161,7 +161,7 @@ cd desktop && npm install && npm run tauri:dev
 | `BF500` | ลด ฿500 | ขั้นต่ำ 2 คืน |
 | `LONGSTAY20` | ลด 20% | ขั้นต่ำ 3 คืน |
 
-> บัญชีและโค้ดเหล่านี้มาจากข้อมูลตัวอย่าง ใช้สำหรับทดสอบเท่านั้น
+> บัญชีและโค้ดเหล่านี้มาจากข้อมูลตัวอย่าง ใช้สำหรับทดสอบเท่านั้น โหมด `postgres` จะไม่สร้างให้ เว้นแต่ตั้ง `SEED_DEMO_DATA=true`
 
 ## การตั้งค่า
 
@@ -170,14 +170,19 @@ cd desktop && npm install && npm run tauri:dev
 | `SPRING_PROFILES_ACTIVE` | *(ว่าง = H2)* | ใช้ `postgres` เมื่อเชื่อม PostgreSQL |
 | `DB_URL` | `jdbc:h2:mem:hoteldb;MODE=PostgreSQL;...` | JDBC URL ของฐานข้อมูล |
 | `DB_USERNAME` / `DB_PASSWORD` | `sa` / *(ว่าง)* | บัญชีฐานข้อมูล |
-| `JWT_SECRET` | *(ค่าสำหรับ Dev)* | คีย์เซ็น JWT ต้องเปลี่ยนใน Production |
+| `JWT_SECRET` | *(Dev สุ่มให้ใหม่ทุกครั้งที่เปิด)* | คีย์เซ็น JWT อย่างน้อย 32 ไบต์ โหมด `postgres` ไม่ตั้งแล้วจะเปิดไม่ได้ |
 | `JWT_EXPIRATION_MS` | `86400000` | อายุ Token (24 ชั่วโมง) |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...,app://.` | Origin ที่อนุญาต (รวม Tauri) |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / *(ว่าง)* | บัญชีผู้ดูแลคนแรก ใช้เมื่อฐานข้อมูลยังว่างและไม่ได้ลงข้อมูลตัวอย่าง รหัสอย่างน้อย 12 ตัว |
+| `SEED_DEMO_DATA` | `true` (โหมด `postgres` เป็น `false`) | ลงข้อมูลและบัญชีตัวอย่างในฐานข้อมูลที่ยังว่าง |
+| `SWAGGER_ENABLED` | `false` | เปิด Swagger UI ในโหมด `postgres` |
+| `HOTEL_TIME_ZONE` | `Asia/Bangkok` | เขตเวลาที่ใช้ตัดวันของโรงแรม |
+| `FORWARD_HEADERS_STRATEGY` | `none` | ตั้งเป็น `native` เมื่ออยู่หลัง reverse proxy เพื่อให้จำกัดคำขอแยกตามผู้ใช้จริง |
 | `PROMPTPAY_ID` | `0811111111` | เบอร์หรือเลขบัตร PromptPay สำหรับสร้าง QR |
 | `LINE_CHANNEL_ACCESS_TOKEN` | *(ว่าง)* | Channel access token ของ LINE Official Account ต้องตั้งคู่กับ `LINE_TARGET_ID` ระบบจึงจะส่งแจ้งเตือนเข้า LINE |
 | `LINE_TARGET_ID` | *(ว่าง)* | user ID หรือ group ID ของพนักงานที่จะรับแจ้งเตือน |
 | `NOTIFICATION_WEBHOOK_URL` | *(ว่าง)* | ถ้าตั้งค่าไว้ ระบบจะส่ง JSON เข้า Webhook |
-| `H2_CONSOLE` | `true` | เปิดหรือปิด H2 Console |
+| `H2_CONSOLE` | `false` | เปิดหรือปิด H2 Console |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8080` | ที่อยู่ API สำหรับเว็บลูกค้า |
 
 ## API โดยสรุป
@@ -214,7 +219,7 @@ cd desktop && npm install && npm run build
 cd src-tauri && cargo check
 ```
 
-ก่อนขึ้น production ให้เปลี่ยน `JWT_SECRET` และรหัสผ่านบัญชีทดสอบ ปิด `H2_CONSOLE` และจำกัด `CORS_ALLOWED_ORIGINS` ให้เหลือเฉพาะโดเมนที่ใช้จริง
+ก่อนขึ้น production ให้ตั้ง `CORS_ALLOWED_ORIGINS` เป็นโดเมนที่ใช้จริง และถ้าฐานข้อมูลเคยลงข้อมูลตัวอย่างไว้ ให้เปลี่ยนรหัสผ่านหรือปิดบัญชีตัวอย่างทั้ง 4 บัญชี ระบบจะเตือนใน log ตอนเปิดถ้ายังไม่ได้เปลี่ยน
 
 ## Release อัตโนมัติ
 

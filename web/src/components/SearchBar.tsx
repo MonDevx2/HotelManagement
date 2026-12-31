@@ -8,7 +8,7 @@ import { T, useLang } from '@/lib/i18n';
 function todayPlus(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  return d.toISOString().split('T')[0];
+  return d.toLocaleDateString('en-CA');
 }
 
 export default function SearchBar() {

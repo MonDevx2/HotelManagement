@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck, Plus, KeyRound, XCircle, History } from 'lucide-react';
-import { apiRequest } from '../lib/bridge';
+import { apiRequest, setAuthToken } from '../lib/bridge';
 
 export default function StaffAuditTab({ userRole, notify }: { userRole: string; notify: (msg: string) => void }) {
   const [users, setUsers] = useState<any[]>([]);
@@ -67,7 +67,9 @@ export default function StaffAuditTab({ userRole, notify }: { userRole: string; 
   async function submitSelfPass(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await apiRequest('POST', '/api/v1/auth/change-password', selfForm);
+      // The old token stops working once the password changes
+      const { token } = await apiRequest('POST', '/api/v1/auth/change-password', selfForm);
+      await setAuthToken(token);
       setShowSelfPass(false);
       setSelfForm({ currentPassword: '', newPassword: '' });
       notify('เปลี่ยนรหัสผ่านของคุณเรียบร้อยแล้ว!');
@@ -162,7 +164,7 @@ export default function StaffAuditTab({ userRole, notify }: { userRole: string; 
             </div>
             <div className="grid grid-cols-2 gap-2">
               <input required placeholder="Username" value={newUser.username} onChange={(e) => setNewUser({ ...newUser, username: e.target.value })} className="rounded-xl border px-3 py-2 text-sm" />
-              <input required type="password" minLength={6} placeholder="รหัสผ่าน (6+ ตัว)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} className="rounded-xl border px-3 py-2 text-sm" />
+              <input required type="password" minLength={8} placeholder="รหัสผ่าน (8+ ตัว)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} className="rounded-xl border px-3 py-2 text-sm" />
             </div>
             <input required placeholder="ชื่อ-นามสกุล" value={newUser.fullName} onChange={(e) => setNewUser({ ...newUser, fullName: e.target.value })} className="w-full rounded-xl border px-3 py-2 text-sm" />
             <input required type="email" placeholder="อีเมล" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} className="w-full rounded-xl border px-3 py-2 text-sm" />
@@ -184,7 +186,7 @@ export default function StaffAuditTab({ userRole, notify }: { userRole: string; 
               <h3 className="text-sm font-bold text-navy-900">รีเซ็ตรหัสผ่าน: {resetTarget.username}</h3>
               <button type="button" onClick={() => setResetTarget(null)}><XCircle className="h-5 w-5 text-slate-400" /></button>
             </div>
-            <input required type="password" minLength={6} placeholder="รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)" value={newPass} onChange={(e) => setNewPass(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm" />
+            <input required type="password" minLength={8} placeholder="รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)" value={newPass} onChange={(e) => setNewPass(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm" />
             <button type="submit" className="w-full rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-white">ยืนยันรีเซ็ตรหัส</button>
           </form>
         </div>
@@ -198,7 +200,7 @@ export default function StaffAuditTab({ userRole, notify }: { userRole: string; 
               <button type="button" onClick={() => setShowSelfPass(false)}><XCircle className="h-5 w-5 text-slate-400" /></button>
             </div>
             <input required type="password" placeholder="รหัสผ่านปัจจุบัน" value={selfForm.currentPassword} onChange={(e) => setSelfForm({ ...selfForm, currentPassword: e.target.value })} className="w-full rounded-xl border px-3 py-2 text-sm" />
-            <input required type="password" minLength={6} placeholder="รหัสผ่านใหม่ (6+ ตัว)" value={selfForm.newPassword} onChange={(e) => setSelfForm({ ...selfForm, newPassword: e.target.value })} className="w-full rounded-xl border px-3 py-2 text-sm" />
+            <input required type="password" minLength={8} placeholder="รหัสผ่านใหม่ (8+ ตัว)" value={selfForm.newPassword} onChange={(e) => setSelfForm({ ...selfForm, newPassword: e.target.value })} className="w-full rounded-xl border px-3 py-2 text-sm" />
             <button type="submit" className="w-full rounded-xl bg-navy-900 py-2.5 text-sm font-bold text-gold-400">บันทึกรหัสผ่านใหม่</button>
           </form>
         </div>

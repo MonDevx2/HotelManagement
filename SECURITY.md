@@ -1,21 +1,11 @@
-# Security Policy
+# นโยบายความปลอดภัย
 
-## Supported Versions
+## เวอร์ชันที่ดูแล
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+แก้ปัญหาความปลอดภัยเฉพาะ [release ล่าสุด](https://github.com/MonDevx2/HotelManagement/releases/latest)
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## แจ้งช่องโหว่
 
-## Reporting a Vulnerability
+แจ้งผ่านแท็บ **Security > Report a vulnerability** ของ repository นี้ ถ้าไม่พบปุ่มดังกล่าว ให้เปิด issue เพื่อขอช่องทางติดต่อ โดยไม่ต้องใส่รายละเอียดของช่องโหว่หรือข้อมูลแขก
 
-Use this section to tell people how to report a vulnerability.
-
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+สิ่งที่ช่วยให้ตรวจสอบได้เร็วขึ้น: เวอร์ชันที่ใช้ ขั้นตอนทำซ้ำ และผลกระทบที่เห็น
