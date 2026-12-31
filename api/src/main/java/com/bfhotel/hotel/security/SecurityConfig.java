@@ -53,6 +53,7 @@ public class SecurityConfig {
                         "/api/v1/availability",
                         "/api/v1/pricing/quote",
                         "/api/v1/promotions/validate",
+                        "/api/v1/booking-policy",
                         "/api/v1/payments/promptpay-qr",
                         "/api/v1/reservations/lookup"
                 ).permitAll()

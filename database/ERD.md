@@ -1,4 +1,4 @@
-# Entity-Relationship Diagram (ERD) — BFhotel Management System (16 Tables)
+# Entity-Relationship Diagram (ERD) — BFhotel Management System (18 Tables)
 
 ```mermaid
 erDiagram
@@ -22,6 +22,8 @@ erDiagram
     GUESTS ||--o{ RESERVATIONS : "books"
     RESERVATIONS ||--o{ RESERVATION_CHARGES : "folio_items"
     RESERVATIONS ||--o{ PAYMENTS : "settled_by"
+    RESERVATIONS ||--o{ REFUNDS : "money_returned"
+    USERS ||--o{ REFUNDS : "requested_by, decided_by"
     RESERVATIONS ||--o{ STOCK_MOVEMENTS : "minibar_deductions"
     RESERVATIONS ||--o{ NOTIFICATION_LOGS : "alerts"
 
@@ -93,6 +95,14 @@ erDiagram
         decimal tax_amount
         decimal total_amount
         decimal paid_amount
+        decimal refunded_amount
+        decimal deposit_amount
+        timestamp deposit_due_at
+        date free_cancel_until
+        int late_cancel_fee_percent
+        int no_show_fee_percent
+        timestamp closed_at
+        varchar close_reason
     }
 
     RESERVATION_CHARGES {
@@ -114,6 +124,32 @@ erDiagram
         varchar status "PENDING|COMPLETED|REFUNDED|FAILED"
         text slip_data
         timestamp verified_at
+    }
+
+    REFUNDS {
+        bigint id PK
+        bigint reservation_id FK
+        varchar refund_reference UK
+        decimal amount
+        varchar status "PENDING|COMPLETED|REJECTED"
+        varchar reason
+        varchar payout_details
+        varchar method
+        varchar payout_reference
+        varchar decision_note
+        bigint requested_by FK
+        bigint decided_by FK
+        timestamp requested_at
+        timestamp decided_at
+    }
+
+    BOOKING_POLICY {
+        int id PK "always 1"
+        int deposit_percent
+        int hold_hours
+        int free_cancel_days
+        int late_cancel_fee_percent
+        int no_show_fee_percent
     }
 
     PROMOTIONS {

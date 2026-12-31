@@ -42,6 +42,7 @@ public class DataInitializer implements CommandLineRunner {
     private final NotificationLogRepository notificationRepo;
     private final AuditLogRepository auditLogRepo;
     private final PasswordEncoder passwordEncoder;
+    private final BookingPolicyRepository policyRepo;
     private final Clock clock;
     private final boolean seedDemo;
     private final String adminUsername;
@@ -59,6 +60,7 @@ public class DataInitializer implements CommandLineRunner {
                            NotificationLogRepository notificationRepo,
                            AuditLogRepository auditLogRepo,
                            PasswordEncoder passwordEncoder,
+                           BookingPolicyRepository policyRepo,
                            Clock clock,
                            @Value("${app.seed.demo:false}") boolean seedDemo,
                            @Value("${app.seed.admin-username:admin}") String adminUsername,
@@ -79,6 +81,7 @@ public class DataInitializer implements CommandLineRunner {
         this.notificationRepo = notificationRepo;
         this.auditLogRepo = auditLogRepo;
         this.passwordEncoder = passwordEncoder;
+        this.policyRepo = policyRepo;
         this.clock = clock;
         this.seedDemo = seedDemo;
         this.adminUsername = adminUsername;
@@ -257,6 +260,15 @@ public class DataInitializer implements CommandLineRunner {
         m2.setAssignedTo("ทีมช่างประจำกะ");
         m2.setReportedBy(front.getId());
         maintenanceRepo.save(m2);
+
+        // Deposit and cancellation terms
+        BookingPolicy policy = policyRepo.current();
+        policy.setDepositPercent(30);
+        policy.setHoldHours(24);
+        policy.setFreeCancelDays(3);
+        policy.setLateCancelFeePercent(30);
+        policy.setNoShowFeePercent(100);
+        policyRepo.save(policy);
 
         // Promotions
         savePromo("WELCOME10", "ส่วนลดต้อนรับสมาชิกใหม่ 10%", Enums.DiscountType.PERCENT, "10.00", 1,

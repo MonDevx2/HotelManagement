@@ -97,14 +97,15 @@ export default function ReportsTab({ notify }: { notify: (msg: string) => void }
               <div className="mt-1 text-[11px] opacity-75">Occupancy {overview.occupancyRate}%</div>
             </div>
             <div className="rounded-2xl bg-emerald-600 p-5 text-white shadow-sm">
-              <div className="text-[11px] opacity-80">รายได้รวม (ห้อง + เสริม)</div>
+              <div className="text-[11px] opacity-80">รายได้รวม</div>
               <div className="mt-1 text-2xl font-bold">{formatTHB(overview.totalRevenue)}</div>
-              <div className="mt-1 text-[11px] opacity-75">ห้อง {formatTHB(overview.roomRevenue)} · เสริม {formatTHB(overview.extraRevenue)}</div>
+              <div className="mt-1 text-[11px] opacity-75">ห้อง {formatTHB(overview.roomRevenue)} · เสริม {formatTHB(overview.extraRevenue)} · ค่ายกเลิก {formatTHB(overview.cancellationFees)}</div>
             </div>
             <div className="rounded-2xl bg-sky-600 p-5 text-white shadow-sm">
               <div className="text-[11px] opacity-80">ยอดรับชำระจริง (Completed)</div>
               <div className="mt-1 text-2xl font-bold">{formatTHB(overview.collectedRevenue)}</div>
-              <div className="mt-1 text-[11px] opacity-75">{overview.totalBookings} รายการจอง</div>
+              <div className="mt-1 text-[11px] opacity-75">คืนเงิน {formatTHB(overview.refundedAmount)} · สุทธิ {formatTHB(overview.netCollected)}</div>
+              <div className="text-[11px] opacity-75">{overview.totalBookings} รายการจอง</div>
             </div>
           </div>
 
@@ -173,18 +174,22 @@ export default function ReportsTab({ notify }: { notify: (msg: string) => void }
               className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs print:hidden" />
           </div>
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6 text-center">
+          <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-7 text-center">
             <MiniStat label="เข้าพักวันนี้" val={audit.arrivals} cls="bg-sky-50 text-sky-800" />
             <MiniStat label="เช็คเอาท์วันนี้" val={audit.departures} cls="bg-amber-50 text-amber-800" />
             <MiniStat label="พักอยู่ในโรงแรม" val={audit.inHouse} cls="bg-emerald-50 text-emerald-800" />
             <MiniStat label="สลิปรอตรวจสอบ" val={audit.pendingSlips} cls="bg-rose-50 text-rose-800" />
+            <MiniStat label="รอคืนเงิน" val={audit.pendingRefunds} cls="bg-indigo-50 text-indigo-800" />
             <MiniStat label="ห้องรอทำความสะอาด" val={audit.dirtyRooms} cls="bg-slate-100 text-slate-700" />
             <MiniStat label="งานซ่อมค้าง" val={audit.openMaintenanceTickets} cls="bg-orange-50 text-orange-800" />
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-xs">
             <span className="font-semibold text-slate-600">ยอดเก็บเงินรวมประจำวันที่ {audit.auditDate}:</span>
-            <span className="text-lg font-extrabold text-emerald-700">{formatTHB(audit.dayTotalCollected)}</span>
+            <span className="text-lg font-extrabold text-emerald-700">
+              {formatTHB(audit.dayTotalCollected)}
+              {Number(audit.dayRefunded) > 0 && <span className="ml-2 text-xs font-semibold text-slate-500">คืนเงิน {formatTHB(audit.dayRefunded)} เหลือ {formatTHB(audit.dayNetCollected)}</span>}
+            </span>
           </div>
         </div>
       )}

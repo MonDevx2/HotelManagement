@@ -54,6 +54,24 @@ export interface PromptPayResponse {
   payload: string;
 }
 
+export interface BookingPolicy {
+  depositPercent: number;
+  holdHours: number;
+  freeCancelDays: number;
+  lateCancelFeePercent: number;
+  noShowFeePercent: number;
+}
+
+/** Null when the terms could not be loaded, so the page never shows made-up ones. */
+export async function fetchBookingPolicy(): Promise<BookingPolicy | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/v1/booking-policy`, { cache: 'no-store' });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseAmenities(json?: string): string[] {
   if (!json) return [];
   try {

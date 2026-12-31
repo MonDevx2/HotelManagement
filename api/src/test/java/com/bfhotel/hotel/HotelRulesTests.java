@@ -1,12 +1,15 @@
 package com.bfhotel.hotel;
 
 import com.bfhotel.hotel.domain.Enums;
+import com.bfhotel.hotel.domain.Refund;
 import com.bfhotel.hotel.domain.Reservation;
 import com.bfhotel.hotel.domain.Room;
 import com.bfhotel.hotel.repository.GuestRepository;
+import com.bfhotel.hotel.repository.RefundRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
 import com.bfhotel.hotel.repository.RoomRepository;
 import com.bfhotel.hotel.repository.RoomTypeRepository;
+import com.bfhotel.hotel.service.DepositExpiryJob;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,6 +43,8 @@ class HotelRulesTests {
     @Autowired RoomRepository rooms;
     @Autowired RoomTypeRepository roomTypes;
     @Autowired GuestRepository guests;
+    @Autowired RefundRepository refunds;
+    @Autowired DepositExpiryJob depositExpiryJob;
     @Autowired Clock clock;
     private final ObjectMapper json = new ObjectMapper();
     // A new address per test keeps the per-address limits of one test away from the others.
@@ -264,6 +269,147 @@ class HotelRulesTests {
         send(post("/api/v1/payments"), front, pay.formatted("500")).andExpect(status().isConflict());
         send(post("/api/v1/reservations/" + r.getId() + "/charges"), front,
                 "{\"category\":\"OTHER\",\"description\":\"x\",\"quantity\":1,\"unitPrice\":10}").andExpect(status().isConflict());
+    }
+
+    // ---- deposits, cancellations and refunds (demo terms: 30%, 24 h, free until 3 days before, then 30%, no-show 100%)
+
+    private Reservation bookWithDeposit(LocalDate in) throws Exception {
+        String code = body(bookOnline(booking("STD", in, in.plusDays(1), 2, "Dep", "0822222222")).andExpect(status().isOk()))
+                .get("confirmationCode").asText();
+        return reservation(code);
+    }
+
+    private long payBySlip(Reservation r, BigDecimal amount) throws Exception {
+        return body(send(post("/api/v1/payments/public-slip"), null,
+                "{\"confirmationCode\":\"%s\",\"amount\":%s,\"slipData\":\"data:image/png;base64,iVBORw0KGgo=\"}"
+                        .formatted(r.getConfirmationCode(), amount)).andExpect(status().isOk())).get("id").asLong();
+    }
+
+    private List<Refund> refundsOf(Reservation r) {
+        return refunds.findByReservationIdOrderByRequestedAtDesc(r.getId());
+    }
+
+    @Test
+    void webBookingIsConfirmedOnceTheDepositIsVerified() throws Exception {
+        String front = token("frontdesk", "front123");
+        Reservation r = bookWithDeposit(today().plusMonths(15));
+        assertEquals(Enums.ReservationStatus.PENDING, r.getStatus());
+        assertTrue(r.getDepositAmount().compareTo(r.getTotalAmount().multiply(new BigDecimal("0.3"))) >= 0);
+        assertTrue(r.getDepositDueAt().isAfter(clock.instant()));
+
+        long part = payBySlip(r, BigDecimal.TEN);
+        send(patch("/api/v1/payments/" + part + "/verify"), front, "{}").andExpect(status().isOk());
+        assertEquals(Enums.ReservationStatus.PENDING, reservation(r.getConfirmationCode()).getStatus());
+
+        long rest = payBySlip(r, r.getDepositAmount().subtract(BigDecimal.TEN));
+        send(patch("/api/v1/payments/" + rest + "/verify"), front, "{}").andExpect(status().isOk());
+        assertEquals(Enums.ReservationStatus.CONFIRMED, reservation(r.getConfirmationCode()).getStatus());
+        send(get("/api/v1/reservations/lookup").param("code", r.getConfirmationCode()).param("phone", "0822222222"), null, null)
+                .andExpect(jsonPath("$.reservation.depositDue").value(0));
+    }
+
+    @Test
+    void unpaidDepositReleasesTheRoomUnlessASlipIsWaiting() throws Exception {
+        Reservation silent = bookWithDeposit(today().plusMonths(14));
+        Reservation sent = bookWithDeposit(today().plusMonths(14));
+        Reservation inTime = bookWithDeposit(today().plusMonths(14));
+        long slip = payBySlip(sent, sent.getDepositAmount());
+        for (Reservation r : List.of(silent, sent)) {
+            r = reservation(r.getConfirmationCode());
+            r.setDepositDueAt(clock.instant().minusSeconds(60));
+            reservations.save(r);
+        }
+        depositExpiryJob.run();
+        assertEquals(Enums.ReservationStatus.CANCELLED, reservation(silent.getConfirmationCode()).getStatus());
+        assertEquals(Enums.ReservationStatus.PENDING, reservation(sent.getConfirmationCode()).getStatus());
+        assertEquals(Enums.ReservationStatus.PENDING, reservation(inTime.getConfirmationCode()).getStatus());
+
+        // a rejected slip gives the guest time to send another one
+        send(patch("/api/v1/payments/" + slip + "/reject"), token("frontdesk", "front123"), "{}").andExpect(status().isOk());
+        depositExpiryJob.run();
+        assertEquals(Enums.ReservationStatus.PENDING, reservation(sent.getConfirmationCode()).getStatus());
+    }
+
+    @Test
+    void cancellingEarlyRefundsAllAndOnlyAManagerCanPayItOut() throws Exception {
+        String front = token("frontdesk", "front123");
+        String manager = token("admin", "admin123");
+        Reservation r = bookWithDeposit(today().plusMonths(15));
+        send(patch("/api/v1/payments/" + payBySlip(r, r.getDepositAmount()) + "/verify"), front, "{}").andExpect(status().isOk());
+        String url = "/api/v1/reservations/" + r.getId();
+        send(get(url + "/cancellation-quote"), front, null)
+                .andExpect(jsonPath("$.fee").value(0)).andExpect(jsonPath("$.refund").value(r.getDepositAmount().doubleValue()));
+        send(post(url + "/no-show"), front, null).andExpect(status().isConflict());
+        send(post(url + "/cancel"), front, "{\"refundAmount\":1}").andExpect(status().isForbidden());
+        send(post(url + "/cancel"), front, "{\"reason\":\"เปลี่ยนแผน\",\"payoutDetails\":\"PromptPay 082\"}").andExpect(status().isOk());
+
+        Refund refund = refundsOf(r).getFirst();
+        assertEquals(0, refund.getAmount().compareTo(r.getDepositAmount()));
+        String lookup = send(get("/api/v1/reservations/lookup").param("code", r.getConfirmationCode()).param("phone", "0822222222"), null, null)
+                .andExpect(jsonPath("$.refunds[0].status").value("PENDING")).andExpect(jsonPath("$.balanceDue").value(0))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(lookup.contains("PromptPay 082"), "payout details leaked");
+
+        String complete = "/api/v1/refunds/" + refund.getId() + "/complete";
+        send(patch(complete), front, "{\"method\":\"CASH\"}").andExpect(status().isForbidden());
+        send(patch(complete), manager, "{\"method\":\"BANK_TRANSFER\"}").andExpect(status().isBadRequest());
+        send(patch(complete), manager, "{\"method\":\"BANK_TRANSFER\",\"payoutReference\":\"T1\"}").andExpect(status().isOk());
+        send(patch(complete), manager, "{\"method\":\"CASH\"}").andExpect(status().isConflict());
+        Reservation after = reservation(r.getConfirmationCode());
+        assertEquals(0, after.getPaidAmount().signum());
+        assertEquals(0, after.getRefundedAmount().compareTo(r.getDepositAmount()));
+        send(post("/api/v1/refunds"), front, "{\"reservationId\":" + r.getId() + ",\"amount\":1,\"reason\":\"x\"}")
+                .andExpect(status().isConflict());
+        send(get("/api/v1/refunds"), token("housekeeping", "house123"), null).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void cancellingLateKeepsTheFeeAndMoneyThatArrivesAfterwardsIsReturned() throws Exception {
+        String front = token("frontdesk", "front123");
+        Reservation r = bookWithDeposit(today().plusDays(2));
+        send(patch("/api/v1/payments/" + payBySlip(r, r.getTotalAmount()) + "/verify"), front, "{}").andExpect(status().isOk());
+        Reservation other = bookWithDeposit(today().plusMonths(15));
+        long late = payBySlip(other, other.getDepositAmount());
+
+        BigDecimal fee = r.getTotalAmount().multiply(new BigDecimal("0.3")).setScale(2, java.math.RoundingMode.HALF_UP);
+        send(post("/api/v1/reservations/" + r.getId() + "/cancel"), front, null).andExpect(status().isOk());
+        assertEquals(0, refundsOf(r).getFirst().getAmount().compareTo(r.getTotalAmount().subtract(fee)));
+
+        send(post("/api/v1/reservations/" + other.getId() + "/cancel"), front, null).andExpect(status().isOk());
+        assertTrue(refundsOf(other).isEmpty());
+        send(patch("/api/v1/payments/" + late + "/verify"), front, "{}").andExpect(status().isOk());
+        assertEquals(0, refundsOf(other).getFirst().getAmount().compareTo(other.getDepositAmount()));
+        assertEquals(Enums.ReservationStatus.CANCELLED, reservation(other.getConfirmationCode()).getStatus());
+    }
+
+    @Test
+    void noShowKeepsTheWholePaymentUnderTheDemoTerms() throws Exception {
+        String front = token("frontdesk", "front123");
+        Reservation r = bookWithDeposit(today().plusDays(1));
+        send(patch("/api/v1/payments/" + payBySlip(r, r.getDepositAmount()) + "/verify"), front, "{}").andExpect(status().isOk());
+        r = reservation(r.getConfirmationCode());
+        r.setCheckInDate(today().minusDays(1));
+        reservations.save(r);
+        send(post("/api/v1/reservations/" + r.getId() + "/no-show"), front, null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("NO_SHOW"));
+        assertTrue(refundsOf(r).isEmpty());
+    }
+
+    @Test
+    void onlyManagersChangeTheTermsAndBookingsKeepTheirOwn() throws Exception {
+        Reservation before = bookWithDeposit(today().plusMonths(16));
+        String terms = "{\"depositPercent\":%d,\"holdHours\":24,\"freeCancelDays\":3,\"lateCancelFeePercent\":%d,\"noShowFeePercent\":100}";
+        String admin = token("admin", "admin123");
+        send(put("/api/v1/booking-policy"), token("frontdesk", "front123"), terms.formatted(0, 0)).andExpect(status().isForbidden());
+        send(put("/api/v1/booking-policy"), admin, terms.formatted(101, 0)).andExpect(status().isBadRequest());
+        send(put("/api/v1/booking-policy"), admin, terms.formatted(0, 0)).andExpect(status().isOk());
+        try {
+            send(get("/api/v1/booking-policy"), null, null).andExpect(jsonPath("$.depositPercent").value(0));
+            assertEquals(Enums.ReservationStatus.CONFIRMED, bookWithDeposit(today().plusMonths(16)).getStatus());
+            assertEquals(30, reservation(before.getConfirmationCode()).getLateCancelFeePercent());
+        } finally {
+            send(put("/api/v1/booking-policy"), admin, terms.formatted(30, 30)).andExpect(status().isOk());
+        }
     }
 
     // ---- reports

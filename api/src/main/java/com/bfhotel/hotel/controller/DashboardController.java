@@ -2,8 +2,10 @@ package com.bfhotel.hotel.controller;
 
 import com.bfhotel.hotel.domain.Enums;
 import com.bfhotel.hotel.domain.Payment;
+import com.bfhotel.hotel.domain.Refund;
 import com.bfhotel.hotel.repository.MaintenanceTicketRepository;
 import com.bfhotel.hotel.repository.PaymentRepository;
+import com.bfhotel.hotel.repository.RefundRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
 import com.bfhotel.hotel.repository.RoomRepository;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,15 +30,18 @@ public class DashboardController {
     private final ReservationRepository reservationRepo;
     private final PaymentRepository paymentRepo;
     private final MaintenanceTicketRepository maintenanceRepo;
+    private final RefundRepository refundRepo;
     private final Clock clock;
 
     public DashboardController(RoomRepository roomRepo, ReservationRepository reservationRepo,
                                PaymentRepository paymentRepo, MaintenanceTicketRepository maintenanceRepo,
+                               RefundRepository refundRepo,
                                Clock clock) {
         this.roomRepo = roomRepo;
         this.reservationRepo = reservationRepo;
         this.paymentRepo = paymentRepo;
         this.maintenanceRepo = maintenanceRepo;
+        this.refundRepo = refundRepo;
         this.clock = clock;
     }
 
@@ -62,7 +67,10 @@ public class DashboardController {
         BigDecimal totalRevenue = paymentRepo.findAll().stream()
                 .filter(p -> p.getStatus() == Enums.PaymentStatus.COMPLETED)
                 .map(Payment::getAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .subtract(refundRepo.findByStatus(Enums.RefundStatus.COMPLETED).stream()
+                        .map(Refund::getAmount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add));
 
         long openTickets = maintenanceRepo.countByStatusIn(
                 List.of(Enums.MaintenanceStatus.OPEN, Enums.MaintenanceStatus.IN_PROGRESS));

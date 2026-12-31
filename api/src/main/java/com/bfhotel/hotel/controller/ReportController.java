@@ -2,10 +2,12 @@ package com.bfhotel.hotel.controller;
 
 import com.bfhotel.hotel.domain.Enums;
 import com.bfhotel.hotel.domain.Payment;
+import com.bfhotel.hotel.domain.Refund;
 import com.bfhotel.hotel.domain.Reservation;
 import com.bfhotel.hotel.domain.ReservationCharge;
 import com.bfhotel.hotel.repository.MaintenanceTicketRepository;
 import com.bfhotel.hotel.repository.PaymentRepository;
+import com.bfhotel.hotel.repository.RefundRepository;
 import com.bfhotel.hotel.repository.ReservationChargeRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
 import com.bfhotel.hotel.repository.RoomRepository;
@@ -37,6 +39,7 @@ public class ReportController {
     private final RoomRepository roomRepo;
     private final MaintenanceTicketRepository maintenanceRepo;
     private final ReservationChargeRepository chargeRepo;
+    private final RefundRepository refundRepo;
     private final Clock clock;
 
     public ReportController(ReservationRepository reservationRepo,
@@ -44,12 +47,14 @@ public class ReportController {
                             RoomRepository roomRepo,
                             MaintenanceTicketRepository maintenanceRepo,
                             ReservationChargeRepository chargeRepo,
+                            RefundRepository refundRepo,
                             Clock clock) {
         this.reservationRepo = reservationRepo;
         this.paymentRepo = paymentRepo;
         this.roomRepo = roomRepo;
         this.maintenanceRepo = maintenanceRepo;
         this.chargeRepo = chargeRepo;
+        this.refundRepo = refundRepo;
         this.clock = clock;
     }
 
@@ -66,8 +71,7 @@ public class ReportController {
         long totalRooms = Math.max(1, roomRepo.countByActiveTrue());
 
         List<Reservation> activeBookings = reservationRepo.findAll().stream()
-                .filter(r -> r.getStatus() != Enums.ReservationStatus.CANCELLED
-                        && r.getStatus() != Enums.ReservationStatus.NO_SHOW
+                .filter(r -> !r.isClosed()
                         && !r.getCheckInDate().isAfter(end)
                         && nightsWithin(r, start, end) > 0)
                 .toList();
@@ -106,7 +110,23 @@ public class ReportController {
             byPaymentMethod.merge(p.getMethod().name(), p.getAmount(), BigDecimal::add);
         }
 
-        BigDecimal totalRevenue = roomRevenue.add(extraRevenue);
+        BigDecimal refundedAmount = BigDecimal.ZERO;
+        for (Refund f : refundRepo.findByStatus(Enums.RefundStatus.COMPLETED)) {
+            if (isWithin(f.getDecidedAt().atZone(zone).toLocalDate(), start, end)) {
+                refundedAmount = refundedAmount.add(f.getAmount());
+            }
+        }
+
+        // What the hotel keeps from bookings closed in the period, without refunds still to be sent.
+        BigDecimal cancellationFees = BigDecimal.ZERO;
+        for (Reservation r : reservationRepo.findAll()) {
+            if (r.isClosed() && r.getClosedAt() != null && r.getPaidAmount().signum() > 0
+                    && isWithin(r.getClosedAt().atZone(zone).toLocalDate(), start, end)) {
+                cancellationFees = cancellationFees.add(r.getPaidAmount().subtract(refundRepo.sumPending(r.getId())));
+            }
+        }
+
+        BigDecimal totalRevenue = roomRevenue.add(extraRevenue).add(cancellationFees);
         BigDecimal adr = totalRoomNights == 0 ? BigDecimal.ZERO
                 : roomRevenue.divide(BigDecimal.valueOf(totalRoomNights), 2, RoundingMode.HALF_UP);
         long availableRoomNights = totalRooms * periodDays;
@@ -138,7 +158,10 @@ public class ReportController {
         m.put("roomRevenue", roomRevenue);
         m.put("extraRevenue", extraRevenue);
         m.put("totalRevenue", totalRevenue);
+        m.put("cancellationFees", cancellationFees);
         m.put("collectedRevenue", collectedRevenue);
+        m.put("refundedAmount", refundedAmount);
+        m.put("netCollected", collectedRevenue.subtract(refundedAmount));
         m.put("adr", adr);
         m.put("revPar", revPar);
         m.put("occupancyRate", Math.min(100.0, occupancyRate));
@@ -156,9 +179,9 @@ public class ReportController {
 
         List<Reservation> allRes = reservationRepo.findAll();
         long arrivals = allRes.stream().filter(r -> r.getCheckInDate().equals(target)
-                && r.getStatus() != Enums.ReservationStatus.CANCELLED).count();
+                && !r.isClosed()).count();
         long departures = allRes.stream().filter(r -> r.getCheckOutDate().equals(target)
-                && r.getStatus() != Enums.ReservationStatus.CANCELLED).count();
+                && !r.isClosed()).count();
         long inHouse = allRes.stream().filter(r -> r.getStatus() == Enums.ReservationStatus.CHECKED_IN).count();
         long noShowCandidates = allRes.stream().filter(r -> r.getCheckInDate().equals(target)
                 && (r.getStatus() == Enums.ReservationStatus.PENDING || r.getStatus() == Enums.ReservationStatus.CONFIRMED)).count();
@@ -173,6 +196,11 @@ public class ReportController {
                 dayPaymentsByMethod.merge(p.getMethod().name(), p.getAmount(), BigDecimal::add);
             }
         }
+        BigDecimal dayRefunded = refundRepo.findByStatus(Enums.RefundStatus.COMPLETED).stream()
+                .filter(f -> f.getDecidedAt().atZone(zone).toLocalDate().equals(target))
+                .map(Refund::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        long pendingRefunds = refundRepo.findByStatus(Enums.RefundStatus.PENDING).size();
         long pendingSlips = allPayments.stream().filter(p -> p.getStatus() == Enums.PaymentStatus.PENDING).count();
         long openTickets = maintenanceRepo.countByStatusIn(
                 List.of(Enums.MaintenanceStatus.OPEN, Enums.MaintenanceStatus.IN_PROGRESS));
@@ -186,6 +214,9 @@ public class ReportController {
         m.put("noShowCandidates", noShowCandidates);
         m.put("dayTotalCollected", dayTotalCollected);
         m.put("dayPaymentsByMethod", dayPaymentsByMethod);
+        m.put("dayRefunded", dayRefunded);
+        m.put("dayNetCollected", dayTotalCollected.subtract(dayRefunded));
+        m.put("pendingRefunds", pendingRefunds);
         m.put("pendingSlips", pendingSlips);
         m.put("openMaintenanceTickets", openTickets);
         m.put("dirtyRooms", dirtyRooms);

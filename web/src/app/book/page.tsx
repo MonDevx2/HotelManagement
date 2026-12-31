@@ -14,17 +14,20 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import {
+  fetchBookingPolicy,
   fetchRoomTypes,
   checkAvailability,
   fetchPricingQuote,
   createPublicBooking,
   formatTHB,
   AvailabilityItem,
+  BookingPolicy,
   PricingQuote,
   RoomType,
 } from '@/lib/api';
 import { T, useLang } from '@/lib/i18n';
-import PromptPayBox from '@/components/PromptPayBox';
+import CancellationTerms from '@/components/CancellationTerms';
+import PaymentOptions from '@/components/PaymentOptions';
 
 function todayPlus(days: number): string {
   const d = new Date();
@@ -61,6 +64,7 @@ function BookingContent() {
   const [idNumber, setIdNumber] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
 
+  const [policy, setPolicy] = useState<BookingPolicy | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<any>(null);
@@ -73,6 +77,8 @@ function BookingContent() {
       }
     });
   }, [params]);
+
+  useEffect(() => { fetchBookingPolicy().then(setPolicy); }, []);
 
   // Live availability check whenever dates or guests change
   useEffect(() => {
@@ -134,6 +140,14 @@ function BookingContent() {
   const tax = quote?.taxAmount ?? Math.round((roomSubtotal - discount) * 0.07 * 100) / 100;
   const total = quote?.totalAmount ?? (roomSubtotal - discount + tax);
 
+  const deposit = policy ? Math.min(total, Math.ceil(Math.round(total * policy.depositPercent) / 100)) : 0;
+  let freeCancelUntil = '';
+  if (policy && checkIn) {
+    const day = new Date(`${checkIn}T12:00:00Z`);
+    day.setUTCDate(day.getUTCDate() - policy.freeCancelDays);
+    freeCancelUntil = day.toISOString().slice(0, 10);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (dateInvalid) {
@@ -175,7 +189,7 @@ function BookingContent() {
       <div className="mx-auto max-w-3xl px-4 py-12">
         <div className="rounded-3xl border border-emerald-200 bg-white p-8 text-center shadow-xl">
           <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-500" />
-          <h1 className="mt-3 text-2xl font-bold text-navy-900">{t.bookedSuccess}</h1>
+          <h1 className="mt-3 text-2xl font-bold text-navy-900">{Number(confirmation.depositDue) > 0 ? t.heldSuccess : t.bookedSuccess}</h1>
           <p className="mt-1 text-sm text-slate-600">{t.bookedHint}</p>
 
           <div className="my-6 rounded-2xl bg-gradient-to-r from-navy-950 via-navy-900 to-navy-800 py-5 text-white">
@@ -196,9 +210,19 @@ function BookingContent() {
             <div className="flex justify-between border-t pt-2 text-base"><span className="font-bold">{t.netTotal}:</span><span className="font-extrabold text-navy-900">{formatTHB(confirmation.totalAmount)}</span></div>
           </div>
 
-          <PromptPayBox
+          <div className="mt-4">
+            <CancellationTerms
+              freeCancelUntil={confirmation.freeCancelUntil}
+              lateCancelFeePercent={confirmation.lateCancelFeePercent}
+              noShowFeePercent={confirmation.noShowFeePercent}
+            />
+          </div>
+
+          <PaymentOptions
             confirmationCode={confirmation.confirmationCode}
-            amount={Number(confirmation.totalAmount)}
+            balanceDue={Number(confirmation.totalAmount)}
+            depositDue={Number(confirmation.depositDue)}
+            depositDueAt={confirmation.depositDueAt}
           />
 
           <button
@@ -441,8 +465,25 @@ function BookingContent() {
                   <span>{t.netTotal}</span>
                   <span>{formatTHB(total)}</span>
                 </div>
+                {deposit > 0 && (
+                  <div className="flex justify-between font-semibold text-amber-800">
+                    <span>{t.depositLabel} ({policy?.depositPercent}%)</span>
+                    <span>{formatTHB(deposit)}</span>
+                  </div>
+                )}
               </div>
-              <p className="mt-4 rounded-xl bg-gold-50 p-3 text-xs text-gold-600">{t.payNote}</p>
+              <p className="mt-4 rounded-xl bg-gold-50 p-3 text-xs text-gold-600">
+                {deposit > 0 ? t.depositNote.replace('{hours}', String(policy?.holdHours)) : t.payNote}
+              </p>
+              {policy && !dateInvalid && (
+                <div className="mt-3">
+                  <CancellationTerms
+                    freeCancelUntil={freeCancelUntil}
+                    lateCancelFeePercent={policy.lateCancelFeePercent}
+                    noShowFeePercent={policy.noShowFeePercent}
+                  />
+                </div>
+              )}
             </div>
           </div>
         </aside>

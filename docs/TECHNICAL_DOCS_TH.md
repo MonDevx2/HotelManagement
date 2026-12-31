@@ -39,11 +39,12 @@ HotelManagement/
 
 ---
 
-## 2. การจัดการฐานข้อมูลด้วย Flyway (16 ตาราง 3NF)
+## 2. การจัดการฐานข้อมูลด้วย Flyway (18 ตาราง 3NF)
 
 - `api/src/main/resources/db/migration/V1__init_schema.sql` — ตารางหลัก 11 ตาราง (`roles`, `users`, `room_types`, `rooms`, `guests`, `reservations`, `reservation_charges`, `payments`, `maintenance_tickets`, `housekeeping_logs`, `audit_logs`)
 - `api/src/main/resources/db/migration/V2__business_features.sql` — เพิ่มคอลัมน์ `reservations.promo_code`, `payments.slip_data`, `payments.verified_at` และ 5 ตารางใหม่ (`promotions`, `seasonal_rates`, `inventory_items`, `stock_movements`, `notification_logs`)
 - `api/src/main/resources/db/migration/V3__user_token_version.sql` — เพิ่ม `users.token_version` สำหรับยกเลิก JWT ที่ออกไปแล้ว
+- `api/src/main/resources/db/migration/V4__deposits_and_refunds.sql` — เพิ่มคอลัมน์มัดจำ เงื่อนไขยกเลิก และยอดคืนเงินใน `reservations` กับ 2 ตารางใหม่ (`booking_policy`, `refunds`)
 - ในโหมด **dev/test (H2)**: `ddl-auto: none` โดยให้ Flyway สร้าง Schema อัตโนมัติ
 - ในโหมด **postgres**: `ddl-auto: validate` โดย Flyway รัน Migration ก่อน Hibernate ตรวจสอบ Schema
 
@@ -80,6 +81,15 @@ HotelManagement/
   - `LINE_CHANNEL_ACCESS_TOKEN` และ `LINE_TARGET_ID` — ส่งเข้า LINE Messaging API (push message) ต้องตั้งทั้งคู่
   - `NOTIFICATION_WEBHOOK_URL` — ส่ง JSON Payload เข้า Webhook / LINE OA / Mail Relay
 
+### 3.7 มัดจำ การยกเลิก และการคืนเงิน
+- `booking_policy` มีแถวเดียว ค่าเริ่มต้นหลังอัปเกรดเป็น 0 ทั้งหมด ระบบจึงทำงานเหมือนเดิมจนกว่าผู้จัดการจะตั้งค่า (ข้อมูลตัวอย่างใช้มัดจำ 30%)
+- การจองจากเว็บที่ต้องมัดจำเริ่มที่ `PENDING` และเปลี่ยนเป็น `CONFIRMED` เมื่อยอดที่ตรวจแล้วถึงมัดจำ การจองที่พนักงานสร้างไม่ต้องมัดจำ
+- เงื่อนไขถูกคัดลอกลงการจองตอนสร้าง การแก้นโยบายภายหลังจึงไม่กระทบการจองเดิม
+- `DepositExpiryJob` ทำงานทุก 5 นาที ยกเลิกการจองที่เลยกำหนด ยังไม่มีเงินเข้า และไม่มีสลิปรอตรวจ ถ้าสลิปถูกปฏิเสธ ลูกค้าจะมีเวลาส่งใหม่อย่างน้อย 2 ชั่วโมง
+- `paid_amount` คือเงินที่โรงแรมยังถืออยู่ เมื่อคืนเงินสำเร็จ ยอดจะย้ายไป `refunded_amount` รายการ `refunds` ที่ยัง `PENDING` ถูกหักจากยอดที่ขอคืนได้
+- ถ้าอนุมัติสลิปหลังการจองถูกยกเลิก หรือโอนเกินยอด ระบบบันทึกรับเงินแล้วตั้งรายการคืนส่วนเกินให้
+- ระบบไม่ได้โอนเงินเอง ผู้จัดการโอนผ่านธนาคารแล้วบันทึกเลขอ้างอิง
+
 ---
 
 ## 4. สรุป REST API Endpoints (Spring Boot 4)
@@ -92,8 +102,9 @@ Base URL: `http://localhost:8080/api/v1` · Swagger UI: `/swagger-ui.html`
 | Catalog & Pricing | `GET /room-types`, `GET /availability`, `GET /pricing/quote`, `GET /promotions/validate` | Public |
 | Public Booking & Pay | `POST /reservations/public`, `GET /reservations/lookup`, `GET /payments/promptpay-qr`, `POST /payments/public-slip` | Public |
 | Room & Rate Setup | `POST/PUT/DELETE /room-types`, `POST/PUT /rooms`, `GET/POST/PUT/DELETE /promotions`, `GET/POST/DELETE /seasonal-rates` | ADMIN / MANAGER |
-| Front Desk Ops | `GET/POST /reservations`, `POST /{id}/check-in`, `check-out`, `cancel`, `charges`, `GET/POST/PUT /guests` | ADMIN / MANAGER / RECEPTIONIST |
+| Front Desk Ops | `GET/POST /reservations`, `POST /{id}/check-in`, `check-out`, `cancel`, `no-show`, `charges`, `GET/POST/PUT /guests` | ADMIN / MANAGER / RECEPTIONIST |
 | Payments & Slips | `GET/POST /payments`, `PATCH /payments/{id}/verify`, `PATCH /payments/{id}/reject` | ADMIN / MANAGER / RECEPTIONIST |
+| Deposits & Refunds | `GET /booking-policy` (Public), `PUT /booking-policy` (ADMIN / MANAGER), `GET /reservations/{id}/cancellation-quote`, `GET/POST /refunds`, `PATCH /refunds/{id}/complete`, `reject` (ADMIN / MANAGER) | ADMIN / MANAGER / RECEPTIONIST |
 | Reports & Export | `GET /reports/overview`, `GET /reports/night-audit`, `GET /reports/export/csv` | ADMIN / MANAGER / RECEPTIONIST |
 | Inventory & Minibar | `GET /inventory`, `GET /inventory/movements`, `POST /inventory`, `POST /inventory/{id}/adjust`, `POST /inventory/charge-folio` | Staff (charge-folio: Front Desk+) |
 | Notifications | `GET /notifications`, `POST /notifications/reminder/{reservationId}` | ADMIN / MANAGER / RECEPTIONIST |
