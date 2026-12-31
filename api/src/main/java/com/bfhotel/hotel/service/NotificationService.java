@@ -117,6 +117,9 @@ public class NotificationService {
                 res.getGuest().getFirstName(), res.getGuest().getLastName(),
                 res.getCheckInDate(), res.getRoomType().getName()
         );
+        if (res.getStatus() == Enums.ReservationStatus.CONFIRMED && res.getOnlineCheckInAt() == null) {
+            msg += " เช็คอินได้เร็วขึ้นด้วยการกรอกข้อมูลผู้เข้าพักล่วงหน้าที่เมนู ตรวจสอบการจอง บนเว็บไซต์ของโรงแรม";
+        }
         NotificationLog primary = dispatch(Enums.NotificationChannel.LINE, res.getGuest().getPhone(), subject, msg, res.getId());
         if (res.getGuest().getEmail() != null && !res.getGuest().getEmail().isBlank()) {
             dispatch(Enums.NotificationChannel.EMAIL, res.getGuest().getEmail(), subject, msg, res.getId());

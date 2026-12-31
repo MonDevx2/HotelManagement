@@ -32,6 +32,7 @@ services:
       HRM_API_URL: ${HRM_API_URL:-}
       HRM_SERVICE_KEY: ${HRM_SERVICE_KEY:-}
       PARTNER_API_KEY: ${PARTNER_API_KEY:-}
+      KEEP_STAY_GUESTS_DAYS: ${KEEP_STAY_GUESTS_DAYS:-400}
       # What BF-property shows about the hotel
       HOTEL_NAME: ${HOTEL_NAME:-BFhotel}
       HOTEL_ADDRESS: ${HOTEL_ADDRESS:-888 ถนนสุขุมวิท เขตวัฒนา กรุงเทพฯ 10110}

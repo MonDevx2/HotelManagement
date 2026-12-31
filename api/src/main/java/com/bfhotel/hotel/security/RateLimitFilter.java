@@ -24,6 +24,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             "POST /api/v1/auth/login", 30,
             "POST /api/v1/auth/hrm", 30,
             "POST /api/v1/reservations/public", 10,
+            "POST /api/v1/reservations/online-check-in", 10,
             "POST /api/v1/payments/public-slip", 10,
             "GET /api/v1/reservations/lookup", 30,
             "GET /api/v1/payments/promptpay-qr", 60

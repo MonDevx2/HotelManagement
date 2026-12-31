@@ -43,6 +43,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     List<Reservation> findOverlappingActive(@Param("checkIn") LocalDate checkIn,
                                             @Param("checkOut") LocalDate checkOut);
 
+    List<Reservation> findByActualCheckInGreaterThanEqualAndActualCheckInLessThanOrderByActualCheckIn(Instant from, Instant to);
+
     long countByCheckInDateAndStatusIn(LocalDate date, List<Enums.ReservationStatus> statuses);
     long countByCheckOutDateAndStatusIn(LocalDate date, List<Enums.ReservationStatus> statuses);
 }

@@ -9,7 +9,7 @@ import com.bfhotel.hotel.security.StaffRoles;
 import com.bfhotel.hotel.service.RefundService;
 import com.bfhotel.hotel.service.ReservationService;
 import com.bfhotel.hotel.service.StayChangeService;
-import com.bfhotel.hotel.util.PhoneUtil;
+import com.bfhotel.hotel.service.StayGuestService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -35,6 +35,7 @@ public class ReservationController {
     private final StayChangeService stayChangeService;
     private final RefundRepository refundRepo;
     private final RefundService refundService;
+    private final StayGuestService stayGuestService;
 
     public ReservationController(ReservationRepository reservationRepo,
                                  ReservationChargeRepository chargeRepo,
@@ -42,7 +43,8 @@ public class ReservationController {
                                  ReservationService reservationService,
                                  StayChangeService stayChangeService,
                                  RefundRepository refundRepo,
-                                 RefundService refundService) {
+                                 RefundService refundService,
+                                 StayGuestService stayGuestService) {
         this.reservationRepo = reservationRepo;
         this.chargeRepo = chargeRepo;
         this.paymentRepo = paymentRepo;
@@ -50,6 +52,7 @@ public class ReservationController {
         this.stayChangeService = stayChangeService;
         this.refundRepo = refundRepo;
         this.refundService = refundService;
+        this.stayGuestService = stayGuestService;
     }
 
     public record BookingRequest(
@@ -100,15 +103,9 @@ public class ReservationController {
 
     @GetMapping("/lookup")
     public PublicViews.LookupView lookup(@RequestParam String code, @RequestParam(defaultValue = "") String phone) {
-        String normalizedPhone = PhoneUtil.normalize(phone);
-        if (normalizedPhone.isEmpty()) {
-            throw new IllegalArgumentException("กรุณากรอกเบอร์โทรศัพท์ที่ใช้จอง");
-        }
-        // Same answer for a wrong code and a wrong phone, so neither can be guessed on its own.
-        Reservation res = reservationRepo.findByConfirmationCodeIgnoreCase(code.trim())
-                .filter(r -> PhoneUtil.normalize(r.getGuest().getPhone()).equals(normalizedPhone))
-                .orElseThrow(() -> new NoSuchElementException("ไม่พบการจองที่ตรงกับรหัสและเบอร์โทรศัพท์นี้"));
-        return PublicViews.LookupView.of(res, refundRepo.findByReservationIdOrderByRequestedAtDesc(res.getId()));
+        Reservation res = ReservationService.requirePhone(reservationRepo.findByConfirmationCodeIgnoreCase(code.trim()), phone);
+        return PublicViews.LookupView.of(res, refundRepo.findByReservationIdOrderByRequestedAtDesc(res.getId()),
+                stayGuestService.onlineCheckIn(res));
     }
 
     @GetMapping

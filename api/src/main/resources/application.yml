@@ -49,6 +49,8 @@ app:
     check-in-time: ${HOTEL_CHECK_IN_TIME:14:00}
     check-out-time: ${HOTEL_CHECK_OUT_TIME:12:00}
     promptpay-id: ${PROMPTPAY_ID:}
+    # Guest details of a finished stay are deleted after this many days. The Hotel Act asks for at least one year.
+    keep-stay-guests-days: ${KEEP_STAY_GUESTS_DAYS:400}
   # Staff sign in with their BF-HRM account once this is set. The key is BFHOTEL_SERVICE_KEY of BF-HRM.
   hrm:
     url: ${HRM_API_URL:}

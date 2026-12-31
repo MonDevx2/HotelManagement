@@ -136,7 +136,15 @@ export async function apiDownloadText(path: string, filename: string): Promise<v
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     content = await res.text();
   }
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  download(new Blob([content], { type: 'text/csv;charset=utf-8;' }), filename);
+}
+
+/** Saves a file that the server sent as base64. */
+export function saveFile(base64: string, filename: string, type: string) {
+  download(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type }), filename);
+}
+
+function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

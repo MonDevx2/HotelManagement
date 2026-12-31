@@ -113,6 +113,14 @@ public class Reservation {
     @Column(name = "special_requests", columnDefinition = "TEXT")
     private String specialRequests;
 
+    /** When the guest filled in everyone's details on the website before arriving. */
+    @Column(name = "online_check_in_at")
+    private Instant onlineCheckInAt;
+
+    /** The time the guest expects to arrive, as HH:mm. */
+    @Column(name = "arrival_time", length = 5)
+    private String arrivalTime;
+
     @Column(name = "created_by")
     private Long createdBy;
 
@@ -208,6 +216,10 @@ public class Reservation {
     public void setCloseReason(String closeReason) { this.closeReason = closeReason; }
     public String getSpecialRequests() { return specialRequests; }
     public void setSpecialRequests(String specialRequests) { this.specialRequests = specialRequests; }
+    public Instant getOnlineCheckInAt() { return onlineCheckInAt; }
+    public void setOnlineCheckInAt(Instant onlineCheckInAt) { this.onlineCheckInAt = onlineCheckInAt; }
+    public String getArrivalTime() { return arrivalTime; }
+    public void setArrivalTime(String arrivalTime) { this.arrivalTime = arrivalTime; }
     public Long getCreatedBy() { return createdBy; }
     public void setCreatedBy(Long createdBy) { this.createdBy = createdBy; }
     public Instant getCreatedAt() { return createdAt; }
