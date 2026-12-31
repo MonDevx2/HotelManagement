@@ -5,6 +5,7 @@ import com.bfhotel.hotel.repository.*;
 import com.bfhotel.hotel.util.SlipImageValidator;
 import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,7 +14,9 @@ import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Service
@@ -21,6 +24,8 @@ public class ReservationService {
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final int MAX_ADVANCE_DAYS = 730;
     private static final int MAX_PENDING_SLIPS = 3;
+    private static final Duration SLIP_RETRY = Duration.ofHours(2);
+    private static final DateTimeFormatter DUE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private static final Set<Enums.ReservationStatus> ACTIVE = EnumSet.of(Enums.ReservationStatus.PENDING,
             Enums.ReservationStatus.CONFIRMED, Enums.ReservationStatus.CHECKED_IN);
     private final SecureRandom random = new SecureRandom();
@@ -33,6 +38,8 @@ public class ReservationService {
     private final ReservationChargeRepository chargeRepo;
     private final PaymentRepository paymentRepo;
     private final PromotionRepository promotionRepo;
+    private final BookingPolicyRepository policyRepo;
+    private final RefundService refundService;
     private final PricingService pricingService;
     private final AuditLogService auditLogService;
     private final NotificationService notificationService;
@@ -47,6 +54,8 @@ public class ReservationService {
                               ReservationChargeRepository chargeRepo,
                               PaymentRepository paymentRepo,
                               PromotionRepository promotionRepo,
+                              BookingPolicyRepository policyRepo,
+                              RefundService refundService,
                               PricingService pricingService,
                               AuditLogService auditLogService,
                               NotificationService notificationService,
@@ -60,6 +69,8 @@ public class ReservationService {
         this.chargeRepo = chargeRepo;
         this.paymentRepo = paymentRepo;
         this.promotionRepo = promotionRepo;
+        this.policyRepo = policyRepo;
+        this.refundService = refundService;
         this.pricingService = pricingService;
         this.auditLogService = auditLogService;
         this.notificationService = notificationService;
@@ -214,6 +225,7 @@ public class ReservationService {
         res.setTaxAmount(quote.taxAmount());
         res.setTotalAmount(quote.totalAmount());
         res.setPaidAmount(BigDecimal.ZERO);
+        applyPolicy(res, fromWebsite);
         res.setSpecialRequests(specialRequests);
         res.setCreatedBy(createdBy != null ? createdBy : auditLogService.currentUserId());
 
@@ -232,8 +244,29 @@ public class ReservationService {
 
         auditLogService.log("CREATE_RESERVATION", "RESERVATION", res.getConfirmationCode(),
                 "สร้างการจอง " + rt.getCode() + " (" + checkIn + " → " + checkOut + ") ยอดสุทธิ ฿" + res.getTotalAmount());
-        notificationService.notifyBookingConfirmed(res);
+        if (res.getDepositDueAt() != null) {
+            notificationService.notifyDepositRequested(res, DUE_FORMAT.format(res.getDepositDueAt().atZone(clock.getZone())));
+        } else {
+            notificationService.notifyBookingConfirmed(res);
+        }
         return res;
+    }
+
+    /** Copies today's terms onto the booking. Only web bookings owe a deposit; staff take payment as they see fit. */
+    private void applyPolicy(Reservation res, boolean fromWebsite) {
+        BookingPolicy policy = policyRepo.current();
+        res.setFreeCancelUntil(res.getCheckInDate().minusDays(policy.getFreeCancelDays()));
+        res.setLateCancelFeePercent(policy.getLateCancelFeePercent());
+        res.setNoShowFeePercent(policy.getNoShowFeePercent());
+        BigDecimal deposit = percentOf(res.getTotalAmount(), policy.getDepositPercent(), RoundingMode.UP)
+                .setScale(0, RoundingMode.UP).min(res.getTotalAmount());
+        if (fromWebsite && deposit.signum() > 0) {
+            Instant endOfArrivalDay = res.getCheckInDate().plusDays(1).atStartOfDay(clock.getZone()).toInstant();
+            Instant holdUntil = clock.instant().plus(Duration.ofHours(policy.getHoldHours()));
+            res.setStatus(Enums.ReservationStatus.PENDING);
+            res.setDepositAmount(deposit);
+            res.setDepositDueAt(holdUntil.isBefore(endOfArrivalDay) ? holdUntil : endOfArrivalDay);
+        }
     }
 
     @Transactional
@@ -379,21 +412,99 @@ public class ReservationService {
         return res;
     }
 
+    /** What cancelling now would cost, under the terms this booking was made with. */
+    public record CloseQuote(BigDecimal paid, BigDecimal fee, BigDecimal refund, LocalDate freeCancelUntil, long pendingSlips) {}
+
+    /** @param refundAmount null for the amount the terms give */
+    public record CloseRequest(String reason, BigDecimal refundAmount, String payoutDetails) {}
+
+    @Transactional(readOnly = true)
+    public CloseQuote quoteClose(Long reservationId, boolean noShow) {
+        return quoteClose(reservationRepo.findById(reservationId)
+                .orElseThrow(() -> new NoSuchElementException("ไม่พบรายการจอง")), noShow);
+    }
+
+    private CloseQuote quoteClose(Reservation res, boolean noShow) {
+        boolean free = !noShow && res.getFreeCancelUntil() != null
+                && !LocalDate.now(clock).isAfter(res.getFreeCancelUntil());
+        int feePercent = noShow ? res.getNoShowFeePercent() : free ? 0 : res.getLateCancelFeePercent();
+        BigDecimal held = refundService.refundable(res);
+        BigDecimal fee = percentOf(res.getTotalAmount(), feePercent, RoundingMode.HALF_UP).min(held);
+        return new CloseQuote(held, fee, held.subtract(fee), res.getFreeCancelUntil(),
+                paymentRepo.countByReservationIdAndStatus(res.getId(), Enums.PaymentStatus.PENDING));
+    }
+
+    private static BigDecimal percentOf(BigDecimal amount, int percent, RoundingMode rounding) {
+        return amount.multiply(BigDecimal.valueOf(percent)).divide(BigDecimal.valueOf(100), 2, rounding);
+    }
+
+    /** @param mayChooseRefund whether the caller may refund another amount than the terms give */
     @Transactional
-    public Reservation cancel(Long reservationId) {
+    public Reservation cancel(Long reservationId, CloseRequest req, boolean mayChooseRefund) {
+        return close(reservationId, Enums.ReservationStatus.CANCELLED, req, mayChooseRefund);
+    }
+
+    @Transactional
+    public Reservation markNoShow(Long reservationId, CloseRequest req, boolean mayChooseRefund) {
+        return close(reservationId, Enums.ReservationStatus.NO_SHOW, req, mayChooseRefund);
+    }
+
+    private Reservation close(Long reservationId, Enums.ReservationStatus outcome, CloseRequest req, boolean mayChooseRefund) {
         Reservation res = lockReservation(reservationId);
+        boolean noShow = outcome == Enums.ReservationStatus.NO_SHOW;
         if (res.getStatus() != Enums.ReservationStatus.PENDING
                 && res.getStatus() != Enums.ReservationStatus.CONFIRMED) {
             throw new IllegalStateException("ยกเลิกได้เฉพาะการจองที่ยังไม่เข้าพักและยังไม่ถูกยกเลิก");
         }
+        if (noShow && !LocalDate.now(clock).isAfter(res.getCheckInDate())) {
+            throw new IllegalStateException("บันทึกว่าไม่มาพักได้ตั้งแต่วันถัดจากวันเช็คอิน");
+        }
+        CloseQuote quote = quoteClose(res, noShow);
+        BigDecimal refundAmount = req.refundAmount() != null ? req.refundAmount() : quote.refund();
+        if (refundAmount.signum() < 0) {
+            throw new IllegalArgumentException("ยอดคืนเงินต้องไม่ติดลบ");
+        }
+        if (refundAmount.compareTo(quote.refund()) != 0 && !mayChooseRefund) {
+            throw new AccessDeniedException("ต้องให้ผู้จัดการกำหนดยอดคืนเงินที่ต่างจากเงื่อนไข");
+        }
+        String reason = req.reason() == null || req.reason().isBlank()
+                ? (noShow ? "ไม่มาเข้าพัก" : "ยกเลิกโดยพนักงาน") : req.reason().trim();
+        if (refundAmount.signum() > 0) {
+            refundService.request(res, refundAmount, reason, req.payoutDetails());
+        }
+        return finishClosing(res, outcome, reason);
+    }
+
+    private Reservation finishClosing(Reservation res, Enums.ReservationStatus outcome, String reason) {
         if (res.getRoom() != null) {
             releaseReservedRoom(res.getRoom(), res.getId(), LocalDate.now(clock));
         }
-        res.setStatus(Enums.ReservationStatus.CANCELLED);
+        res.setStatus(outcome);
+        res.setClosedAt(clock.instant());
+        res.setCloseReason(reason);
         res = reservationRepo.save(res);
-
-        auditLogService.log("CANCEL_RESERVATION", "RESERVATION", res.getConfirmationCode(), "ยกเลิกการจอง");
+        if (outcome == Enums.ReservationStatus.CANCELLED && res.getPromoCode() != null) {
+            promotionRepo.findByCodeIgnoreCase(res.getPromoCode()).ifPresent(promo -> {
+                promo.setUsedCount(Math.max(0, promo.getUsedCount() - 1));
+                promotionRepo.save(promo);
+            });
+        }
+        auditLogService.log(outcome == Enums.ReservationStatus.NO_SHOW ? "NO_SHOW" : "CANCEL_RESERVATION",
+                "RESERVATION", res.getConfirmationCode(), reason);
+        notificationService.notifyBookingClosed(res);
         return res;
+    }
+
+    /** Cancels a web booking whose deposit never came. A slip that waits for review keeps the room. */
+    @Transactional
+    public void releaseIfDepositOverdue(Long reservationId) {
+        Reservation res = lockReservation(reservationId);
+        boolean overdue = res.getStatus() == Enums.ReservationStatus.PENDING
+                && res.getPaidAmount().signum() == 0
+                && res.getDepositDueAt() != null && res.getDepositDueAt().isBefore(clock.instant());
+        if (overdue && paymentRepo.countByReservationIdAndStatus(reservationId, Enums.PaymentStatus.PENDING) == 0) {
+            finishClosing(res, Enums.ReservationStatus.CANCELLED, "ไม่ได้ชำระมัดจำภายในเวลาที่กำหนด");
+        }
     }
 
     @Transactional
@@ -437,14 +548,13 @@ public class ReservationService {
         p = paymentRepo.save(p);
 
         res.setPaidAmount(res.getPaidAmount().add(p.getAmount()));
-        if (res.getStatus() == Enums.ReservationStatus.PENDING) {
-            res.setStatus(Enums.ReservationStatus.CONFIRMED);
-        }
+        boolean confirmed = confirmOncePaid(res);
         reservationRepo.save(res);
 
         auditLogService.log("RECORD_PAYMENT", "PAYMENT", p.getPaymentReference(),
                 "รับชำระ ฿" + p.getAmount() + " (" + method + ") สำหรับ " + res.getConfirmationCode());
         notificationService.notifyPaymentReceived(res, p);
+        if (confirmed) notificationService.notifyBookingConfirmed(res);
         return p;
     }
 
@@ -481,9 +591,6 @@ public class ReservationService {
             throw new IllegalStateException("รายการนี้ถูกตรวจสอบไปแล้ว");
         }
         Reservation res = lockReservation(p.getReservationId());
-        if (approve) {
-            payableAmount(res, p.getAmount());
-        }
         p.setVerifiedAt(Instant.now());
         p.setReceivedBy(auditLogService.currentUserId());
         if (note != null && !note.isBlank()) {
@@ -494,18 +601,31 @@ public class ReservationService {
             p.setStatus(Enums.PaymentStatus.COMPLETED);
             p = paymentRepo.save(p);
             res.setPaidAmount(res.getPaidAmount().add(p.getAmount()));
-            if (res.getStatus() == Enums.ReservationStatus.PENDING) {
-                res.setStatus(Enums.ReservationStatus.CONFIRMED);
-            }
+            boolean confirmed = confirmOncePaid(res);
             reservationRepo.save(res);
             auditLogService.log("VERIFY_PAYMENT", "PAYMENT", p.getPaymentReference(),
                     "อนุมัติสลิป ฿" + p.getAmount() + " สำหรับ " + res.getConfirmationCode());
             notificationService.notifyPaymentReceived(res, p);
+            if (confirmed) notificationService.notifyBookingConfirmed(res);
+            // The money has arrived, so record it even when it is no longer owed, and queue the excess for return.
+            BigDecimal excess = res.isClosed() ? p.getAmount()
+                    : refundService.refundable(res).min(res.getPaidAmount().subtract(refundService.pending(res))
+                            .subtract(res.getTotalAmount()));
+            if (excess.signum() > 0) {
+                refundService.request(res, excess, res.isClosed()
+                        ? "ได้รับเงินหลังการจองถูกยกเลิก" : "ชำระเกินยอดที่ต้องจ่าย", null);
+            }
         } else {
             p.setStatus(Enums.PaymentStatus.FAILED);
             p = paymentRepo.save(p);
             auditLogService.log("REJECT_PAYMENT", "PAYMENT", p.getPaymentReference(),
                     "ปฏิเสธสลิปสำหรับ " + res.getConfirmationCode());
+            // Leave the guest time to send a readable slip before the room is released.
+            Instant retryUntil = clock.instant().plus(SLIP_RETRY);
+            if (res.getDepositDueAt() != null && res.getDepositDueAt().isBefore(retryUntil)) {
+                res.setDepositDueAt(retryUntil);
+                reservationRepo.save(res);
+            }
         }
         return p;
     }
@@ -515,8 +635,7 @@ public class ReservationService {
         if (amount == null || amount.setScale(2, RoundingMode.HALF_UP).signum() <= 0) {
             throw new IllegalArgumentException("จำนวนเงินต้องมากกว่า 0");
         }
-        if (res.getStatus() == Enums.ReservationStatus.CANCELLED
-                || res.getStatus() == Enums.ReservationStatus.NO_SHOW) {
+        if (res.isClosed()) {
             throw new IllegalStateException("การจองนี้ถูกยกเลิกแล้ว รับชำระไม่ได้");
         }
         BigDecimal rounded = amount.setScale(2, RoundingMode.HALF_UP);
@@ -524,6 +643,12 @@ public class ReservationService {
             throw new IllegalStateException("จำนวนเงิน ฿" + rounded + " เกินยอดค้างชำระ ฿" + res.getBalanceDue());
         }
         return rounded;
+    }
+
+    private static boolean confirmOncePaid(Reservation res) {
+        if (res.getStatus() != Enums.ReservationStatus.PENDING || res.getDepositDue().signum() > 0) return false;
+        res.setStatus(Enums.ReservationStatus.CONFIRMED);
+        return true;
     }
 
     private void recalculateTotals(Reservation res) {

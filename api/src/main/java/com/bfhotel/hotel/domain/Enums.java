@@ -25,6 +25,10 @@ public class Enums {
         PENDING, COMPLETED, REFUNDED, FAILED
     }
 
+    public enum RefundStatus {
+        PENDING, COMPLETED, REJECTED
+    }
+
     public enum ChargeCategory {
         ROOM_SERVICE, MINIBAR, LAUNDRY, BREAKFAST, SPA, LATE_CHECKOUT, OTHER
     }

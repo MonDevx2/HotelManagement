@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Bell,
   Eye,
+  Undo2,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -36,6 +37,8 @@ import {
 import ReportsTab from './components/ReportsTab';
 import InventoryTab from './components/InventoryTab';
 import RoomRateSetupTab from './components/RoomRateSetupTab';
+import RefundsTab from './components/RefundsTab';
+import CloseBookingModal from './components/CloseBookingModal';
 import StaffAuditTab from './components/StaffAuditTab';
 import NotificationsTab from './components/NotificationsTab';
 
@@ -45,6 +48,7 @@ type Tab =
   | 'reservations'
   | 'guests'
   | 'payments'
+  | 'refunds'
   | 'reports'
   | 'inventory'
   | 'setup'
@@ -79,6 +83,7 @@ const RES_STATUS_LABEL: Record<string, string> = {
   CHECKED_IN: 'เข้าพักอยู่',
   CHECKED_OUT: 'เช็คเอาท์แล้ว',
   CANCELLED: 'ยกเลิก',
+  NO_SHOW: 'ไม่มาพัก',
 };
 
 const CHARGE_LABEL: Record<string, string> = {
@@ -129,6 +134,7 @@ export default function App() {
   // Payment Modal & Slip Preview
   const [unpaidCheckout, setUnpaidCheckout] = useState<any>(null);
   const [unpaidReason, setUnpaidReason] = useState('');
+  const [closing, setClosing] = useState<{ booking: any; noShow: boolean } | null>(null);
   const [payModal, setPayModal] = useState<any>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('PROMPTPAY');
@@ -259,16 +265,6 @@ export default function App() {
       await apiRequest('POST', `/api/v1/reservations/${id}/check-out`, reason ? { allowUnpaid: true, reason } : {});
       setUnpaidCheckout(null);
       notify('เช็คเอาท์สำเร็จ! ห้องถูกตั้งเป็นรอทำความสะอาด');
-      loadAll();
-    } catch (err: any) {
-      notify(err.message);
-    }
-  }
-
-  async function handleCancel(id: number) {
-    try {
-      await apiRequest('POST', `/api/v1/reservations/${id}/cancel`);
-      notify('ยกเลิกการจองเรียบร้อย');
       loadAll();
     } catch (err: any) {
       notify(err.message);
@@ -449,6 +445,7 @@ export default function App() {
     { id: 'reservations', label: 'การจอง / เช็คอิน', icon: CalendarCheck, show: canFront },
     { id: 'guests', label: 'ลูกค้า', icon: Users, show: canFront },
     { id: 'payments', label: 'การชำระเงิน', icon: CreditCard, show: canFront, badge: pendingSlipCount },
+    { id: 'refunds', label: 'คืนเงิน', icon: Undo2, show: canFront },
     { id: 'reports', label: 'รายงาน & Night Audit', icon: BarChart3, show: canFront },
     { id: 'inventory', label: 'คลังสินค้า & มินิบาร์', icon: Package, show: true },
     { id: 'setup', label: 'ห้อง / ราคา / โปรฯ', icon: Settings2, show: isAdminOrManager },
@@ -619,7 +616,11 @@ export default function App() {
                       <td>{r.checkInDate} → {r.checkOutDate}</td>
                       <td className="font-semibold">{formatTHB(r.totalAmount)}</td>
                       <td className="text-emerald-700">{formatTHB(r.paidAmount)}</td>
-                      <td><span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold">{RES_STATUS_LABEL[r.status]}</span></td>
+                      <td><span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold">{RES_STATUS_LABEL[r.status]}</span>
+                        {r.status === 'PENDING' && r.depositDueAt && (
+                          <div className="mt-1 text-[11px] text-amber-700">{formatTHB(r.depositAmount)} มัดจำภายใน {new Date(r.depositDueAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</div>
+                        )}
+                      </td>
                       <td className="space-x-1.5 text-right whitespace-nowrap">
                         {(r.status === 'PENDING' || r.status === 'CONFIRMED') && (
                           <button onClick={() => handleCheckIn(r.id)} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700">เช็คอิน</button>
@@ -631,10 +632,15 @@ export default function App() {
                           className="inline-flex items-center gap-1 rounded-lg bg-navy-900 px-2.5 py-1 text-[11px] font-semibold text-gold-400 hover:bg-navy-800">
                           <Receipt className="h-3 w-3" /> Folio/ใบเสร็จ
                         </button>
-                        <button onClick={() => { setPayModal(r); setPayAmount(String(Math.max(0, r.totalAmount - r.paidAmount))); }}
-                          className="rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700">รับชำระ</button>
+                        {r.status !== 'CANCELLED' && r.status !== 'NO_SHOW' && (
+                          <button onClick={() => { setPayModal(r); setPayAmount(String(Math.max(0, r.totalAmount - r.paidAmount))); }}
+                            className="rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700">รับชำระ</button>
+                        )}
+                        {(r.status === 'PENDING' || r.status === 'CONFIRMED') && r.checkInDate < localDate() && (
+                          <button onClick={() => setClosing({ booking: r, noShow: true })} className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-200">ไม่มาพัก</button>
+                        )}
                         {(r.status === 'PENDING' || r.status === 'CONFIRMED') && (
-                          <button onClick={() => handleCancel(r.id)} className="rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-100">ยกเลิก</button>
+                          <button onClick={() => setClosing({ booking: r, noShow: false })} className="rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-100">ยกเลิก</button>
                         )}
                       </td>
                     </tr>
@@ -709,6 +715,7 @@ export default function App() {
             </div>
           )}
 
+          {tab === 'refunds' && <RefundsTab reservations={reservations} isManager={isAdminOrManager} notify={notify} onChanged={loadAll} />}
           {tab === 'reports' && <ReportsTab notify={notify} />}
           {tab === 'inventory' && <InventoryTab userRole={user.role} notify={notify} />}
           {tab === 'setup' && <RoomRateSetupTab notify={notify} onChanged={loadAll} />}
@@ -740,6 +747,11 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {closing && (
+        <CloseBookingModal booking={closing.booking} noShow={closing.noShow} isManager={isAdminOrManager} notify={notify}
+          onClose={() => setClosing(null)} onDone={() => { setClosing(null); loadAll(); }} />
+      )}
 
       {/* Check-out with a balance: managers only */}
       {unpaidCheckout && (
@@ -941,6 +953,9 @@ export default function App() {
                   <div className="flex justify-between"><span>ภาษีมูลค่าเพิ่ม (VAT 7%)</span><span>{formatTHB(folioDetail.reservation.taxAmount)}</span></div>
                   <div className="flex justify-between border-t pt-1.5 text-sm font-bold text-navy-900"><span>ยอดสุทธิทั้งสิ้น</span><span>{formatTHB(folioDetail.reservation.totalAmount)}</span></div>
                   <div className="flex justify-between text-emerald-700"><span>ชำระแล้ว</span><span className="font-semibold">{formatTHB(folioDetail.reservation.paidAmount)}</span></div>
+                  {Number(folioDetail.reservation.refundedAmount) > 0 && (
+                    <div className="flex justify-between text-sky-700"><span>คืนเงินแล้ว</span><span className="font-semibold">{formatTHB(folioDetail.reservation.refundedAmount)}</span></div>
+                  )}
                   <div className="flex justify-between text-rose-600"><span>ยอดคงค้างชำระ</span><span className="font-bold">{formatTHB(folioDetail.balanceDue)}</span></div>
                 </div>
 

@@ -3,6 +3,7 @@ package com.bfhotel.hotel.service;
 import com.bfhotel.hotel.domain.Enums;
 import com.bfhotel.hotel.domain.NotificationLog;
 import com.bfhotel.hotel.domain.Payment;
+import com.bfhotel.hotel.domain.Refund;
 import com.bfhotel.hotel.domain.Reservation;
 import com.bfhotel.hotel.repository.NotificationLogRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -61,6 +62,33 @@ public class NotificationService {
         );
         dispatch(Enums.NotificationChannel.LINE, res.getGuest().getPhone(), subject, msg, res.getId());
         if (res.getGuest().getEmail() != null && !res.getGuest().getEmail().isBlank()) {
+            dispatch(Enums.NotificationChannel.EMAIL, res.getGuest().getEmail(), subject, msg, res.getId());
+        }
+    }
+
+    public void notifyDepositRequested(Reservation res, String dueAt) {
+        sendToGuest(res, "รอชำระมัดจำ BFhotel #" + res.getConfirmationCode(), String.format(
+                "เรียนคุณ %s %s — ห้องสำหรับการจอง %s กันไว้ให้แล้ว กรุณาชำระมัดจำ ฿%s ภายใน %s มิฉะนั้นระบบจะยกเลิกการจองอัตโนมัติ",
+                res.getGuest().getFirstName(), res.getGuest().getLastName(), res.getConfirmationCode(),
+                res.getDepositAmount().toPlainString(), dueAt));
+    }
+
+    public void notifyBookingClosed(Reservation res) {
+        sendToGuest(res, "ยกเลิกการจอง BFhotel #" + res.getConfirmationCode(), String.format(
+                "เรียนคุณ %s %s — การจอง %s ถูกยกเลิกแล้ว (%s)",
+                res.getGuest().getFirstName(), res.getGuest().getLastName(),
+                res.getConfirmationCode(), res.getCloseReason()));
+    }
+
+    public void notifyRefundCompleted(Reservation res, Refund refund) {
+        sendToGuest(res, "คืนเงินเรียบร้อย #" + refund.getRefundReference(), String.format(
+                "BFhotel คืนเงินจำนวน ฿%s สำหรับการจอง %s เรียบร้อยแล้ว",
+                refund.getAmount().toPlainString(), res.getConfirmationCode()));
+    }
+
+    private void sendToGuest(Reservation res, String subject, String msg) {
+        dispatch(Enums.NotificationChannel.LINE, res.getGuest().getPhone(), subject, msg, res.getId());
+        if (isSet(res.getGuest().getEmail())) {
             dispatch(Enums.NotificationChannel.EMAIL, res.getGuest().getEmail(), subject, msg, res.getId());
         }
     }

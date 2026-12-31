@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Search, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
 import { lookupReservation, formatTHB } from '@/lib/api';
 import { T, useLang } from '@/lib/i18n';
-import PromptPayBox from '@/components/PromptPayBox';
+import CancellationTerms from '@/components/CancellationTerms';
+import PaymentOptions from '@/components/PaymentOptions';
 
 const STATUS_LABEL_TH: Record<string, string> = {
   PENDING: 'รอการยืนยัน',
@@ -12,6 +13,12 @@ const STATUS_LABEL_TH: Record<string, string> = {
   CHECKED_IN: 'กำลังเข้าพัก',
   CHECKED_OUT: 'เช็คเอาท์แล้ว',
   CANCELLED: 'ยกเลิกแล้ว',
+  NO_SHOW: 'ไม่ได้เข้าพัก',
+};
+
+const REFUND_LABEL: Record<string, { th: string; en: string }> = {
+  PENDING: { th: 'กำลังดำเนินการคืนเงิน', en: 'Refund in progress' },
+  COMPLETED: { th: 'คืนเงินแล้ว', en: 'Refunded' },
 };
 
 export default function LookupPage() {
@@ -83,7 +90,7 @@ export default function LookupPage() {
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-700">
               {data.reservation.status === 'PENDING' ? <Clock className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-              {lang === 'en' ? data.reservation.status : (STATUS_LABEL_TH[data.reservation.status] || data.reservation.status)}
+              {lang === 'en' ? data.reservation.status : (Number(data.reservation.depositDue) > 0 ? 'รอชำระมัดจำ' : STATUS_LABEL_TH[data.reservation.status] || data.reservation.status)}
             </span>
           </div>
 
@@ -102,13 +109,30 @@ export default function LookupPage() {
             <div className="flex justify-between border-t pt-2 text-rose-600"><span>{t.balanceDue}</span><span className="font-bold">{formatTHB(data.balanceDue)}</span></div>
           </div>
 
-          {Number(data.balanceDue) > 0 && (
-            <PromptPayBox
-              confirmationCode={data.reservation.confirmationCode}
-              amount={Number(data.balanceDue)}
-              onUploaded={() => doLookup()}
-            />
+          {(data.refunds || []).filter((f: any) => REFUND_LABEL[f.status]).map((f: any, i: number) => (
+            <div key={i} className="mt-2 flex justify-between rounded-xl bg-sky-50 px-4 py-2.5 text-sm text-sky-800">
+              <span>{REFUND_LABEL[f.status][lang === 'en' ? 'en' : 'th']}</span>
+              <span className="font-semibold">{formatTHB(f.amount)}</span>
+            </div>
+          ))}
+
+          {['PENDING', 'CONFIRMED'].includes(data.reservation.status) && (
+            <div className="mt-4">
+              <CancellationTerms
+                freeCancelUntil={data.reservation.freeCancelUntil}
+                lateCancelFeePercent={data.reservation.lateCancelFeePercent}
+                noShowFeePercent={data.reservation.noShowFeePercent}
+              />
+            </div>
           )}
+
+          <PaymentOptions
+            confirmationCode={data.reservation.confirmationCode}
+            balanceDue={Number(data.balanceDue)}
+            depositDue={Number(data.reservation.depositDue)}
+            depositDueAt={data.reservation.depositDueAt}
+            onUploaded={() => doLookup()}
+          />
         </div>
       )}
     </div>

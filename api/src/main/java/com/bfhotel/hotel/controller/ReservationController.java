@@ -2,8 +2,10 @@ package com.bfhotel.hotel.controller;
 
 import com.bfhotel.hotel.domain.*;
 import com.bfhotel.hotel.repository.PaymentRepository;
+import com.bfhotel.hotel.repository.RefundRepository;
 import com.bfhotel.hotel.repository.ReservationChargeRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
+import com.bfhotel.hotel.service.RefundService;
 import com.bfhotel.hotel.service.ReservationService;
 import com.bfhotel.hotel.util.PhoneUtil;
 import jakarta.validation.Valid;
@@ -28,15 +30,21 @@ public class ReservationController {
     private final ReservationChargeRepository chargeRepo;
     private final PaymentRepository paymentRepo;
     private final ReservationService reservationService;
+    private final RefundRepository refundRepo;
+    private final RefundService refundService;
 
     public ReservationController(ReservationRepository reservationRepo,
                                  ReservationChargeRepository chargeRepo,
                                  PaymentRepository paymentRepo,
-                                 ReservationService reservationService) {
+                                 ReservationService reservationService,
+                                 RefundRepository refundRepo,
+                                 RefundService refundService) {
         this.reservationRepo = reservationRepo;
         this.chargeRepo = chargeRepo;
         this.paymentRepo = paymentRepo;
         this.reservationService = reservationService;
+        this.refundRepo = refundRepo;
+        this.refundService = refundService;
     }
 
     public record BookingRequest(
@@ -59,6 +67,7 @@ public class ReservationController {
 
     public record CheckInRequest(Long roomId) {}
     public record CheckOutRequest(boolean allowUnpaid, @Size(max = 500) String reason) {}
+    public record CloseBody(@Size(max = 500) String reason, BigDecimal refundAmount, @Size(max = 200) String payoutDetails) {}
     public record ChargeRequest(
             @NotNull Enums.ChargeCategory category,
             @NotBlank @Size(max = 200) String description,
@@ -88,7 +97,7 @@ public class ReservationController {
         Reservation res = reservationRepo.findByConfirmationCodeIgnoreCase(code.trim())
                 .filter(r -> PhoneUtil.normalize(r.getGuest().getPhone()).equals(normalizedPhone))
                 .orElseThrow(() -> new NoSuchElementException("ไม่พบการจองที่ตรงกับรหัสและเบอร์โทรศัพท์นี้"));
-        return new PublicViews.LookupView(PublicViews.ReservationView.of(res), res.getBalanceDue());
+        return PublicViews.LookupView.of(res, refundRepo.findByReservationIdOrderByRequestedAtDesc(res.getId()));
     }
 
     @GetMapping
@@ -134,9 +143,7 @@ public class ReservationController {
                                 Authentication auth) {
         boolean allowUnpaid = req != null && req.allowUnpaid();
         if (allowUnpaid) {
-            boolean manager = auth.getAuthorities().stream()
-                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_MANAGER".equals(a.getAuthority()));
-            if (!manager) {
+            if (!isManager(auth)) {
                 throw new AccessDeniedException("ต้องให้ผู้จัดการอนุมัติเช็คเอาท์ที่ยังมียอดค้าง");
             }
             if (req.reason() == null || req.reason().isBlank()) {
@@ -148,8 +155,32 @@ public class ReservationController {
 
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
-    public Reservation cancel(@PathVariable Long id) {
-        return reservationService.cancel(id);
+    public Reservation cancel(@PathVariable Long id, @Valid @RequestBody(required = false) CloseBody req, Authentication auth) {
+        return reservationService.cancel(id, closeRequest(req), isManager(auth));
+    }
+
+    @PostMapping("/{id}/no-show")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
+    public Reservation noShow(@PathVariable Long id, @Valid @RequestBody(required = false) CloseBody req, Authentication auth) {
+        return reservationService.markNoShow(id, closeRequest(req), isManager(auth));
+    }
+
+    /** What the guest gets back if the booking is closed now. */
+    @GetMapping("/{id}/cancellation-quote")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST')")
+    public ReservationService.CloseQuote cancellationQuote(@PathVariable Long id,
+                                                           @RequestParam(defaultValue = "false") boolean noShow) {
+        return reservationService.quoteClose(id, noShow);
+    }
+
+    private static ReservationService.CloseRequest closeRequest(CloseBody b) {
+        return b == null ? new ReservationService.CloseRequest(null, null, null)
+                : new ReservationService.CloseRequest(b.reason(), b.refundAmount(), b.payoutDetails());
+    }
+
+    private static boolean isManager(Authentication auth) {
+        return auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_MANAGER".equals(a.getAuthority()));
     }
 
     @PostMapping("/{id}/charges")
@@ -164,6 +195,8 @@ public class ReservationController {
         map.put("reservation", res);
         map.put("charges", chargeRepo.findByReservationIdOrderByChargedAtDesc(res.getId()));
         map.put("payments", paymentRepo.findByReservationIdOrderByPaidAtDesc(res.getId()));
+        map.put("refunds", refundRepo.findByReservationIdOrderByRequestedAtDesc(res.getId()));
+        map.put("refundable", refundService.refundable(res));
         map.put("balanceDue", res.getBalanceDue());
         return map;
     }

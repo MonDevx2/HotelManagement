@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Settings2, Plus, Trash2, Edit3, XCircle, Tag, CalendarRange, BedDouble } from 'lucide-react';
+import BookingPolicyForm from './BookingPolicyForm';
 import { apiRequest, formatTHB } from '../lib/bridge';
 
 export default function RoomRateSetupTab({ notify, onChanged }: { notify: (msg: string) => void; onChanged: () => void }) {
-  const [subTab, setSubTab] = useState<'types' | 'rooms' | 'promos'>('types');
+  const [subTab, setSubTab] = useState<'types' | 'rooms' | 'promos' | 'policy'>('types');
   const [roomTypes, setRoomTypes] = useState<any[]>([]);
   const [rooms, setRooms] = useState<any[]>([]);
   const [promos, setPromos] = useState<any[]>([]);
@@ -156,6 +157,9 @@ export default function RoomRateSetupTab({ notify, onChanged }: { notify: (msg: 
             <button onClick={() => setSubTab('promos')} className={`rounded-xl px-3.5 py-2 text-xs font-bold ${subTab === 'promos' ? 'bg-navy-900 text-gold-400' : 'bg-slate-100 text-slate-600'}`}>
               โปรโมชัน & ราคาฤดูกาล
             </button>
+            <button onClick={() => setSubTab('policy')} className={`rounded-xl px-3.5 py-2 text-xs font-bold ${subTab === 'policy' ? 'bg-navy-900 text-gold-400' : 'bg-slate-100 text-slate-600'}`}>
+              มัดจำ & การยกเลิก
+            </button>
           </div>
         </div>
         {subTab === 'types' && (
@@ -171,6 +175,8 @@ export default function RoomRateSetupTab({ notify, onChanged }: { notify: (msg: 
           </button>
         )}
       </div>
+
+      {subTab === 'policy' && <BookingPolicyForm notify={notify} />}
 
       {subTab === 'types' && (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">

@@ -50,7 +50,7 @@ public class PaymentController {
                                            @RequestParam(required = false) BigDecimal amount) {
         Reservation res = reservationRepo.findByConfirmationCodeIgnoreCase(code.trim())
                 .orElseThrow(() -> new NoSuchElementException("ไม่พบรหัสการจอง " + code));
-        if (res.getStatus() == Enums.ReservationStatus.CANCELLED || res.getStatus() == Enums.ReservationStatus.NO_SHOW) {
+        if (res.isClosed()) {
             throw new IllegalStateException("การจองนี้ถูกยกเลิกแล้ว รับชำระไม่ได้");
         }
         BigDecimal balanceDue = res.getBalanceDue();

@@ -80,6 +80,32 @@ public class Reservation {
     @Column(name = "paid_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal paidAmount = BigDecimal.ZERO;
 
+    /** What must be paid before depositDueAt for a web booking to be confirmed. */
+    @Column(name = "deposit_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal depositAmount = BigDecimal.ZERO;
+
+    @Column(name = "deposit_due_at")
+    private Instant depositDueAt;
+
+    @Column(name = "free_cancel_until")
+    private LocalDate freeCancelUntil;
+
+    @Column(name = "late_cancel_fee_percent", nullable = false)
+    private int lateCancelFeePercent;
+
+    @Column(name = "no_show_fee_percent", nullable = false)
+    private int noShowFeePercent;
+
+    @Column(name = "refunded_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
+
+    /** When the booking was cancelled or marked as a no-show. */
+    @Column(name = "closed_at")
+    private Instant closedAt;
+
+    @Column(name = "close_reason", length = 500)
+    private String closeReason;
+
     @Column(name = "special_requests", columnDefinition = "TEXT")
     private String specialRequests;
 
@@ -142,7 +168,34 @@ public class Reservation {
     public BigDecimal getPaidAmount() { return paidAmount; }
     public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }
     @com.fasterxml.jackson.annotation.JsonIgnore
-    public BigDecimal getBalanceDue() { return totalAmount.subtract(paidAmount).max(BigDecimal.ZERO); }
+    public boolean isClosed() {
+        return status == Enums.ReservationStatus.CANCELLED || status == Enums.ReservationStatus.NO_SHOW;
+    }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public BigDecimal getBalanceDue() {
+        return isClosed() ? BigDecimal.ZERO : totalAmount.subtract(paidAmount).max(BigDecimal.ZERO);
+    }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public BigDecimal getDepositDue() {
+        return status == Enums.ReservationStatus.PENDING
+                ? depositAmount.subtract(paidAmount).max(BigDecimal.ZERO) : BigDecimal.ZERO;
+    }
+    public BigDecimal getDepositAmount() { return depositAmount; }
+    public void setDepositAmount(BigDecimal depositAmount) { this.depositAmount = depositAmount; }
+    public Instant getDepositDueAt() { return depositDueAt; }
+    public void setDepositDueAt(Instant depositDueAt) { this.depositDueAt = depositDueAt; }
+    public LocalDate getFreeCancelUntil() { return freeCancelUntil; }
+    public void setFreeCancelUntil(LocalDate freeCancelUntil) { this.freeCancelUntil = freeCancelUntil; }
+    public int getLateCancelFeePercent() { return lateCancelFeePercent; }
+    public void setLateCancelFeePercent(int lateCancelFeePercent) { this.lateCancelFeePercent = lateCancelFeePercent; }
+    public int getNoShowFeePercent() { return noShowFeePercent; }
+    public void setNoShowFeePercent(int noShowFeePercent) { this.noShowFeePercent = noShowFeePercent; }
+    public BigDecimal getRefundedAmount() { return refundedAmount; }
+    public void setRefundedAmount(BigDecimal refundedAmount) { this.refundedAmount = refundedAmount; }
+    public Instant getClosedAt() { return closedAt; }
+    public void setClosedAt(Instant closedAt) { this.closedAt = closedAt; }
+    public String getCloseReason() { return closeReason; }
+    public void setCloseReason(String closeReason) { this.closeReason = closeReason; }
     public String getSpecialRequests() { return specialRequests; }
     public void setSpecialRequests(String specialRequests) { this.specialRequests = specialRequests; }
     public Long getCreatedBy() { return createdBy; }

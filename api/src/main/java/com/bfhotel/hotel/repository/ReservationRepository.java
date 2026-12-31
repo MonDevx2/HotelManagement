@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -22,6 +23,9 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM Reservation r WHERE UPPER(r.confirmationCode) = UPPER(:code)")
     Optional<Reservation> findByCodeForUpdate(@Param("code") String code);
+
+    @Query("SELECT r.id FROM Reservation r WHERE r.status = 'PENDING' AND r.paidAmount = 0 AND r.depositDueAt < :now")
+    List<Long> findIdsWithOverdueDeposit(@Param("now") Instant now);
 
     List<Reservation> findAllByOrderByCreatedAtDesc();
     List<Reservation> findByStatusOrderByCheckInDateAsc(Enums.ReservationStatus status);
