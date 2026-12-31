@@ -23,6 +23,7 @@ import {
   Bell,
   Eye,
   Undo2,
+  Plane,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -47,12 +48,15 @@ import RefundsTab from './components/RefundsTab';
 import CloseBookingModal from './components/CloseBookingModal';
 import StaffAuditTab from './components/StaffAuditTab';
 import NotificationsTab from './components/NotificationsTab';
+import StayGuestsModal from './components/StayGuestsModal';
+import Tm30Tab, { countWaiting } from './components/Tm30Tab';
 
 type Tab =
   | 'dashboard'
   | 'rooms'
   | 'reservations'
   | 'guests'
+  | 'tm30'
   | 'payments'
   | 'refunds'
   | 'reports'
@@ -145,6 +149,8 @@ export default function App() {
   const [unpaidCheckout, setUnpaidCheckout] = useState<any>(null);
   const [unpaidReason, setUnpaidReason] = useState('');
   const [changing, setChanging] = useState<any>(null);
+  const [registering, setRegistering] = useState<any>(null);
+  const [tm30Waiting, setTm30Waiting] = useState(0);
   const [closing, setClosing] = useState<{ booking: any; noShow: boolean } | null>(null);
   const [payModal, setPayModal] = useState<any>(null);
   const [payAmount, setPayAmount] = useState('');
@@ -199,14 +205,16 @@ export default function App() {
       setInventoryItems(inv);
 
       if (canFront) {
-        const [res, g, p] = await Promise.all([
+        const [res, g, p, tm30] = await Promise.all([
           apiRequest('GET', '/api/v1/reservations'),
           apiRequest('GET', '/api/v1/guests'),
           apiRequest('GET', '/api/v1/payments'),
+          apiRequest('GET', '/api/v1/tm30'),
         ]);
         setReservations(res);
         setGuests(g);
         setPayments(p);
+        setTm30Waiting(countWaiting(tm30));
       }
     } catch (e: any) {
       notify(`โหลดข้อมูลไม่สำเร็จ: ${e.message}`);
@@ -302,6 +310,7 @@ export default function App() {
     try {
       const res = await apiRequest('POST', `/api/v1/reservations/${id}/check-in`, {});
       notify(`เช็คอินสำเร็จ! ห้อง ${res.room.roomNumber}`);
+      if (!res.onlineCheckInAt) setRegistering(res);
       loadAll();
     } catch (err: any) {
       notify(err.message);
@@ -516,6 +525,7 @@ export default function App() {
     { id: 'rooms', label: 'ผังห้องพัก', icon: BedDouble, show: true },
     { id: 'reservations', label: 'การจอง / เช็คอิน', icon: CalendarCheck, show: canFront },
     { id: 'guests', label: 'ลูกค้า', icon: Users, show: canFront },
+    { id: 'tm30', label: 'แจ้ง ตม. (TM30)', icon: Plane, show: canFront, badge: tm30Waiting },
     { id: 'payments', label: 'การชำระเงิน', icon: CreditCard, show: canFront, badge: pendingSlipCount },
     { id: 'refunds', label: 'คืนเงิน', icon: Undo2, show: canFront },
     { id: 'reports', label: isAdminOrManager ? 'รายงาน & Night Audit' : 'ยอดกะของฉัน', icon: BarChart3, show: canFront },
@@ -685,7 +695,11 @@ export default function App() {
                       <td className="py-3 font-bold text-navy-900">{r.confirmationCode}{r.partnerReference && <div className="text-[11px] font-medium text-sky-700">BF-property</div>}</td>
                       <td>{r.guest.firstName} {r.guest.lastName}<div className="text-[11px] text-slate-400">{r.guest.phone}</div></td>
                       <td>{r.room ? `ห้อง ${r.room.roomNumber}` : r.roomType.code}</td>
-                      <td>{r.checkInDate} → {r.checkOutDate}</td>
+                      <td>{r.checkInDate} → {r.checkOutDate}
+                        {r.onlineCheckInAt && (
+                          <div className="text-[11px] text-emerald-700">เช็คอินล่วงหน้าแล้ว{r.arrivalTime && ` · มาถึง ${r.arrivalTime}`}</div>
+                        )}
+                      </td>
                       <td className="font-semibold">{formatTHB(r.totalAmount)}</td>
                       <td className="text-emerald-700">{formatTHB(r.paidAmount)}</td>
                       <td><span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold">{RES_STATUS_LABEL[r.status]}</span>
@@ -699,6 +713,9 @@ export default function App() {
                         )}
                         {r.status === 'CHECKED_IN' && (
                           <button onClick={() => handleCheckOut(r)} className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-600">เช็คเอาท์</button>
+                        )}
+                        {r.status !== 'CANCELLED' && r.status !== 'NO_SHOW' && (
+                          <button onClick={() => setRegistering(r)} className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-200">ผู้เข้าพัก</button>
                         )}
                         <button onClick={() => openFolio(r.id)}
                           className="inline-flex items-center gap-1 rounded-lg bg-navy-900 px-2.5 py-1 text-[11px] font-semibold text-gold-400 hover:bg-navy-800">
@@ -745,6 +762,11 @@ export default function App() {
                 </tbody>
               </table>
             </div>
+          )}
+
+          {tab === 'tm30' && (
+            <Tm30Tab notify={notify} onChanged={setTm30Waiting} paused={!!registering}
+              onRegister={(id) => setRegistering(reservations.find((r) => r.id === id))} />
           )}
 
           {tab === 'payments' && (
@@ -826,6 +848,11 @@ export default function App() {
       {changing && (
         <ChangeStayModal booking={changing} isManager={isAdminOrManager} notify={notify}
           onClose={() => setChanging(null)} onDone={() => { setChanging(null); loadAll(); }} />
+      )}
+
+      {registering && (
+        <StayGuestsModal booking={registering} notify={notify}
+          onClose={() => setRegistering(null)} onDone={() => { setRegistering(null); loadAll(); }} />
       )}
 
       {closing && (
