@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: hotel_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env and fill it in}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -29,19 +29,33 @@ services:
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
       PROMPTPAY_ID: ${PROMPTPAY_ID:-0811111111}
+      HRM_API_URL: ${HRM_API_URL:-}
+      HRM_SERVICE_KEY: ${HRM_SERVICE_KEY:-}
+      PARTNER_API_KEY: ${PARTNER_API_KEY:-}
+      # What BF-property shows about the hotel
+      HOTEL_NAME: ${HOTEL_NAME:-BFhotel}
+      HOTEL_ADDRESS: ${HOTEL_ADDRESS:-888 ถนนสุขุมวิท เขตวัฒนา กรุงเทพฯ 10110}
+      HOTEL_PROVINCE: ${HOTEL_PROVINCE:-กรุงเทพมหานคร}
+      HOTEL_PHONE: ${HOTEL_PHONE:-02-888-9999}
+      HOTEL_LATITUDE: ${HOTEL_LATITUDE:-13.7305}
+      HOTEL_LONGITUDE: ${HOTEL_LONGITUDE:-100.5697}
+      HOTEL_CHECK_IN_TIME: ${HOTEL_CHECK_IN_TIME:-14:00}
+      HOTEL_CHECK_OUT_TIME: ${HOTEL_CHECK_OUT_TIME:-12:00}
+      FORWARD_HEADERS_STRATEGY: ${FORWARD_HEADERS_STRATEGY:-none}
     ports:
-      - "8080:8080"
+      - "${API_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
 
   web:
-    build: ./web
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
     container_name: bfhotel-web
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8080
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
     depends_on:
       - api
 

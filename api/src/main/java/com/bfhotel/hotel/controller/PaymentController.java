@@ -6,21 +6,18 @@ import com.bfhotel.hotel.domain.Reservation;
 import com.bfhotel.hotel.repository.PaymentRepository;
 import com.bfhotel.hotel.repository.ReservationRepository;
 import com.bfhotel.hotel.security.StaffRoles;
+import com.bfhotel.hotel.service.PromptPayService;
 import com.bfhotel.hotel.service.ReservationService;
-import com.bfhotel.hotel.util.PromptPayUtil;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 
 @RestController
@@ -29,16 +26,16 @@ public class PaymentController {
     private final PaymentRepository paymentRepo;
     private final ReservationRepository reservationRepo;
     private final ReservationService reservationService;
-    private final String promptPayId;
+    private final PromptPayService promptPay;
 
     public PaymentController(PaymentRepository paymentRepo,
                              ReservationRepository reservationRepo,
                              ReservationService reservationService,
-                             @Value("${app.hotel.promptpay-id:0811111111}") String promptPayId) {
+                             PromptPayService promptPay) {
         this.paymentRepo = paymentRepo;
         this.reservationRepo = reservationRepo;
         this.reservationService = reservationService;
-        this.promptPayId = promptPayId;
+        this.promptPay = promptPay;
     }
 
     public record PaymentRequest(@NotNull Long reservationId, @NotNull BigDecimal amount,
@@ -48,24 +45,11 @@ public class PaymentController {
     public record VerifyRequest(String note) {}
 
     @GetMapping("/promptpay-qr")
-    public Map<String, Object> promptPayQr(@RequestParam String code,
+    public PromptPayService.Qr promptPayQr(@RequestParam String code,
                                            @RequestParam(required = false) BigDecimal amount) {
         Reservation res = reservationRepo.findByConfirmationCodeIgnoreCase(code.trim())
                 .orElseThrow(() -> new NoSuchElementException("ไม่พบรหัสการจอง " + code));
-        if (res.isClosed()) {
-            throw new IllegalStateException("การจองนี้ถูกยกเลิกแล้ว รับชำระไม่ได้");
-        }
-        BigDecimal balanceDue = res.getBalanceDue();
-        BigDecimal qrAmount = (amount != null && amount.signum() > 0) ? amount.min(balanceDue) : balanceDue;
-        String payload = PromptPayUtil.generatePayload(promptPayId, qrAmount);
-
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("confirmationCode", res.getConfirmationCode());
-        m.put("promptPayId", promptPayId);
-        m.put("merchantName", "BFhotel");
-        m.put("amount", qrAmount);
-        m.put("payload", payload);
-        return m;
+        return promptPay.forReservation(res, amount);
     }
 
     @PostMapping("/public-slip")

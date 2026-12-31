@@ -22,6 +22,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final int MAX_TRACKED = 10_000;
     private static final Map<String, Integer> LIMITS = Map.of(
             "POST /api/v1/auth/login", 30,
+            "POST /api/v1/auth/hrm", 30,
             "POST /api/v1/reservations/public", 10,
             "POST /api/v1/payments/public-slip", 10,
             "GET /api/v1/reservations/lookup", 30,

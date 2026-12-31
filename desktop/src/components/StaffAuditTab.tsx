@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck, Plus, KeyRound, XCircle, History } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../lib/bridge';
 
-export default function StaffAuditTab({ userRole, notify }: { userRole: string; notify: (msg: string) => void }) {
+export default function StaffAuditTab({ user, hrmLogin, notify }: { user: any; hrmLogin: boolean; notify: (msg: string) => void }) {
   const [users, setUsers] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
@@ -13,7 +13,7 @@ export default function StaffAuditTab({ userRole, notify }: { userRole: string; 
   const [selfForm, setSelfForm] = useState({ currentPassword: '', newPassword: '' });
   const [newUser, setNewUser] = useState({ username: '', email: '', password: '', fullName: '', phone: '', roleCode: 'RECEPTIONIST' });
 
-  const isAdmin = userRole === 'ADMIN';
+  const isAdmin = user.role === 'ADMIN';
 
   const load = useCallback(async () => {
     const [u, r, l] = await Promise.all([
@@ -45,6 +45,16 @@ export default function StaffAuditTab({ userRole, notify }: { userRole: string; 
     try {
       await apiRequest('PATCH', `/api/v1/users/${u.id}`, { active: !u.active });
       notify('อัปเดตสถานะผู้ใช้เรียบร้อย');
+      load();
+    } catch (err: any) {
+      notify(err.message);
+    }
+  }
+
+  async function linkHrm(u: any) {
+    try {
+      const linked = await apiRequest('POST', `/api/v1/users/${u.id}/link-hrm`);
+      notify(`ผูกบัญชี ${u.username} กับ ${linked.fullName} ใน BF-HRM แล้ว`);
       load();
     } catch (err: any) {
       notify(err.message);
@@ -91,10 +101,12 @@ export default function StaffAuditTab({ userRole, notify }: { userRole: string; 
           </div>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => setShowSelfPass(true)} className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-            <KeyRound className="h-3.5 w-3.5" /> เปลี่ยนรหัสผ่านของฉัน
-          </button>
-          {isAdmin && (
+          {!user.hrmLinked && (
+            <button onClick={() => setShowSelfPass(true)} className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+              <KeyRound className="h-3.5 w-3.5" /> เปลี่ยนรหัสผ่านของฉัน
+            </button>
+          )}
+          {isAdmin && !hrmLogin && (
             <button onClick={() => setShowNew(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-navy-900 px-3.5 py-2 text-xs font-bold text-gold-400">
               <Plus className="h-3.5 w-3.5" /> เพิ่มพนักงาน
             </button>
@@ -104,6 +116,11 @@ export default function StaffAuditTab({ userRole, notify }: { userRole: string; 
 
       <div className="overflow-x-auto rounded-2xl border bg-white p-5 shadow-sm">
         <h4 className="mb-3 text-xs font-bold text-navy-900">รายชื่อบัญชีพนักงาน ({users.length})</h4>
+        {hrmLogin && (
+          <p className="mb-3 text-xs text-slate-500">
+            เพิ่มพนักงาน เปลี่ยนบทบาท และรีเซ็ตรหัสผ่านที่ BF-HRM บัญชีเดิมที่ยังไม่ได้ผูกจะเข้าสู่ระบบไม่ได้ ยกเว้นบัญชีฉุกเฉิน
+          </p>
+        )}
         <table className="w-full text-left text-xs">
           <thead className="border-b text-slate-500">
             <tr><th className="py-2">Username</th><th>ชื่อ-นามสกุล</th><th>อีเมล</th><th>บทบาท</th><th>สถานะ</th>{isAdmin && <th className="text-right">จัดการ</th>}</tr>
@@ -122,10 +139,15 @@ export default function StaffAuditTab({ userRole, notify }: { userRole: string; 
                 </td>
                 {isAdmin && (
                   <td className="space-x-1.5 text-right whitespace-nowrap">
+                    {u.hrmLinked ? <span className="text-[11px] text-slate-500">จัดการที่ BF-HRM</span> : <>
+                    {hrmLogin && (
+                      <button onClick={() => linkHrm(u)} className="rounded-lg border px-2 py-1 text-[11px] font-semibold hover:bg-slate-50">ผูกกับ BF-HRM</button>
+                    )}
                     <button onClick={() => setResetTarget(u)} className="rounded-lg border px-2 py-1 text-[11px] font-semibold hover:bg-slate-50">รีเซ็ตรหัส</button>
                     <button onClick={() => toggleActive(u)} className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold hover:bg-slate-200">
                       {u.active ? 'ระงับ' : 'เปิดใช้'}
                     </button>
+                    </>}
                   </td>
                 )}
               </tr>

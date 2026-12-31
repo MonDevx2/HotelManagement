@@ -180,6 +180,9 @@ cd desktop && npm install && npm run tauri:dev
 | `SWAGGER_ENABLED` | `false` | เปิด Swagger UI ในโหมด `postgres` |
 | `HOTEL_TIME_ZONE` | `Asia/Bangkok` | เขตเวลาที่ใช้ตัดวันของโรงแรม |
 | `FORWARD_HEADERS_STRATEGY` | `none` | ตั้งเป็น `native` เมื่ออยู่หลัง reverse proxy เพื่อให้จำกัดคำขอแยกตามผู้ใช้จริง |
+| `HRM_API_URL` / `HRM_SERVICE_KEY` | *(ว่าง)* | ให้พนักงานเข้าแอป Front Desk ด้วยบัญชี BF-HRM ค่าที่สองต้องตรงกับ `BFHOTEL_SERVICE_KEY` ของ BF-HRM |
+| `PARTNER_API_KEY` | *(ว่าง)* | เปิดให้ BF-property ค้นหาและจองห้อง ต้องตรงกับ `BFHOTEL_API_KEY` ของ BF-property และยาวอย่างน้อย 32 ตัว |
+| `HOTEL_NAME`, `HOTEL_ADDRESS`, `HOTEL_PROVINCE`, `HOTEL_PHONE`, `HOTEL_LATITUDE`, `HOTEL_LONGITUDE`, `HOTEL_CHECK_IN_TIME`, `HOTEL_CHECK_OUT_TIME` | ข้อมูลโรงแรมตัวอย่าง | ข้อมูลโรงแรมที่แสดงใน BF-property |
 | `PROMPTPAY_ID` | `0811111111` | เบอร์หรือเลขบัตร PromptPay สำหรับสร้าง QR |
 | `LINE_CHANNEL_ACCESS_TOKEN` | *(ว่าง)* | Channel access token ของ LINE Official Account ต้องตั้งคู่กับ `LINE_TARGET_ID` ระบบจึงจะส่งแจ้งเตือนเข้า LINE |
 | `LINE_TARGET_ID` | *(ว่าง)* | user ID หรือ group ID ของพนักงานที่จะรับแจ้งเตือน |
@@ -187,13 +190,23 @@ cd desktop && npm install && npm run tauri:dev
 | `H2_CONSOLE` | `false` | เปิดหรือปิด H2 Console |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8080` | ที่อยู่ API สำหรับเว็บลูกค้า |
 
+## เชื่อมกับ BF-HRM และ BF-property
+
+ระบบนี้ใช้งานลำพังได้ ถ้าไม่ตั้งค่าในหัวข้อนี้ทุกอย่างทำงานเหมือนเดิม การเรียกข้ามระบบทั้งหมดผ่าน BF-API-GATEWAY
+
+- **พนักงานเข้าแอป Front Desk ด้วยบัญชี BF-HRM** ตั้ง `HRM_API_URL` เป็นที่อยู่ gateway ที่ลงท้ายด้วย `/hrm` และตั้งที่อยู่เซิร์ฟเวอร์ในแอปเป็นที่อยู่ gateway ที่ลงท้ายด้วย `/hotel` หลังจากนั้นบัญชีในระบบนี้จะเข้าไม่ได้ ยกเว้นบัญชีฉุกเฉินชื่อเดียวกับ `ADMIN_USERNAME`
+- **ผู้ใช้ BF-property ค้นหาและจองห้อง** ตั้ง `PARTNER_API_KEY` การจองจะเข้ามาในแอป Front Desk พร้อมป้าย BF-property และใช้เงื่อนไขมัดจำกับการยกเลิกเดียวกับเว็บของโรงแรม
+
+ถ้าเปิดหลายระบบบนเครื่องเดียว ให้ตั้ง `API_PORT=8081` `WEB_PORT=3001` `POSTGRES_PORT=5433` `NEXT_PUBLIC_API_URL=http://localhost:8081` และ `CORS_ALLOWED_ORIGINS=http://localhost:3001` เพื่อไม่ให้ port ชนกัน
+
 ## API โดยสรุป
 
 Base URL: `http://localhost:8080/api/v1`
 
 | กลุ่ม | Endpoints หลัก | สิทธิ์ |
 | :--- | :--- | :--- |
-| Public และ Auth | `GET /health`, `POST /auth/login`, `GET /auth/me`, `POST /auth/change-password` | Public / Authenticated |
+| Public และ Auth | `GET /health`, `POST /auth/login`, `POST /auth/hrm`, `GET /auth/me`, `POST /auth/change-password` | Public / Authenticated |
+| Partner | `GET /partner/hotel`, `GET /partner/availability`, `GET/POST /partner/reservations` และเส้นทางย่อยสำหรับ QR สลิป และยกเลิก | เซิร์ฟเวอร์ BF-property ที่มี `X-Partner-Key` |
 | ห้องและราคา | `GET /room-types`, `GET /availability`, `GET /pricing/quote`, `GET /promotions/validate` | Public |
 | จองและชำระเงิน (ลูกค้า) | `POST /reservations/public`, `GET /reservations/lookup`, `GET /payments/promptpay-qr`, `POST /payments/public-slip` | Public |
 | ตั้งค่าห้องและราคา | `POST/PUT/DELETE /room-types`, `POST/PUT /rooms`, `GET/POST/PUT/DELETE /promotions`, `GET/POST/DELETE /seasonal-rates` | ADMIN / MANAGER |

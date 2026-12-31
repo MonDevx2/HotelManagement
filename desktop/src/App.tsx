@@ -30,8 +30,11 @@ import {
   getApiBaseUrl,
   isTauriRuntime,
   login,
+  loginWithHrm,
   setApiBaseUrl,
   setAuthToken,
+  setSessionEndedHandler,
+  usesHrmLogin,
   localDate,
 } from './lib/bridge';
 import ReportsTab from './components/ReportsTab';
@@ -101,8 +104,10 @@ const CHARGE_LABEL: Record<string, string> = {
 export default function App() {
   const [user, setUser] = useState<any>(null);
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [hrmLogin, setHrmLogin] = useState(false);
+  const [emergency, setEmergency] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
@@ -211,17 +216,53 @@ export default function App() {
     if (user) loadAll();
   }, [user, loadAll]);
 
+  // Which sign-in this server uses. handleLogin asks again, so a failure here only leaves the plain form.
+  const checkLogin = useCallback(async (url: string) => {
+    try {
+      await setApiBaseUrl(url);
+      setHrmLogin(await usesHrmLogin());
+    } catch {
+      setHrmLogin(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    checkLogin(getApiBaseUrl());
+    setSessionEndedHandler(() => {
+      setAuthToken(null);
+      setUser(null);
+      setAuthError('เซสชันสิ้นสุดแล้ว กรุณาเข้าสู่ระบบใหม่');
+    });
+  }, [checkLogin]);
+
+  // An unattended screen must close too when the account loses access, and follow a new role.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    const timer = setInterval(() => {
+      apiRequest('GET', '/api/v1/auth/me')
+        .then((me) => setUser((old: any) => (old && old.role !== me.role ? me : old)))
+        .catch(() => {}); // offline: keep the screen
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [userId]);
+
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setAuthError('');
     setAuthLoading(true);
     try {
       await setApiBaseUrl(apiUrl);
-      const data = await login(username, password);
+      // Asked before every sign-in, so a BF-HRM password is never sent to BFhotel by mistake
+      const hrm = await usesHrmLogin();
+      setHrmLogin(hrm);
+      const data = hrm && !emergency ? await loginWithHrm(username, password) : await login(username, password);
       setUser(data.user);
+      setPassword('');
+      setEmergency(false);
       setTab('dashboard');
     } catch (e: any) {
-      setAuthError(e.message || 'ไม่สามารถเชื่อมต่อ Spring Boot 4 API');
+      setAuthError(e.message || 'เข้าสู่ระบบไม่สำเร็จ');
     } finally {
       setAuthLoading(false);
     }
@@ -405,18 +446,22 @@ export default function App() {
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-600">
-                <Server className="h-3.5 w-3.5" /> API Endpoint (Spring Boot 4)
+                <Server className="h-3.5 w-3.5" /> ที่อยู่เซิร์ฟเวอร์
               </label>
-              <input value={apiUrl} onChange={(e) => setApiUrl(e.target.value)}
+              <input value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} onBlur={() => checkLogin(apiUrl)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">ชื่อผู้ใช้พนักงาน</label>
-              <input required value={username} onChange={(e) => setUsername(e.target.value)}
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                {!hrmLogin ? 'ชื่อผู้ใช้พนักงาน' : emergency ? 'ชื่อผู้ใช้ของบัญชีฉุกเฉิน' : 'อีเมลที่ใช้กับ BF-HRM'}
+              </label>
+              <input required autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">รหัสผ่าน</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                {hrmLogin && !emergency ? 'รหัสผ่าน BF-HRM' : 'รหัสผ่าน'}
+              </label>
               <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
             </div>
@@ -427,12 +472,12 @@ export default function App() {
             </button>
           </form>
 
-          <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600">
-            <div><strong>admin</strong> / admin123</div>
-            <div><strong>manager</strong> / manager123</div>
-            <div><strong>frontdesk</strong> / front123</div>
-            <div><strong>housekeeping</strong> / house123</div>
-          </div>
+          {hrmLogin && (
+            <button type="button" onClick={() => { setEmergency(!emergency); setUsername(''); setPassword(''); setAuthError(''); }}
+              className="mt-4 w-full text-center text-xs text-slate-500 underline hover:text-navy-900">
+              {emergency ? 'กลับไปใช้บัญชี BF-HRM' : 'BF-HRM ใช้งานไม่ได้? เข้าด้วยบัญชีฉุกเฉิน'}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -553,7 +598,7 @@ export default function App() {
                     <tbody className="divide-y">
                       {reservations.slice(0, 6).map((r) => (
                         <tr key={r.id}>
-                          <td className="py-2.5 font-bold text-navy-900">{r.confirmationCode}</td>
+                          <td className="py-2.5 font-bold text-navy-900">{r.confirmationCode}{r.partnerReference && <div className="text-[11px] font-medium text-sky-700">BF-property</div>}</td>
                           <td>{r.guest.firstName} {r.guest.lastName}</td>
                           <td>{r.roomType.name}</td>
                           <td>{r.checkInDate}</td>
@@ -613,7 +658,7 @@ export default function App() {
                 <tbody className="divide-y">
                   {reservations.map((r) => (
                     <tr key={r.id}>
-                      <td className="py-3 font-bold text-navy-900">{r.confirmationCode}</td>
+                      <td className="py-3 font-bold text-navy-900">{r.confirmationCode}{r.partnerReference && <div className="text-[11px] font-medium text-sky-700">BF-property</div>}</td>
                       <td>{r.guest.firstName} {r.guest.lastName}<div className="text-[11px] text-slate-400">{r.guest.phone}</div></td>
                       <td>{r.room ? `ห้อง ${r.room.roomNumber}` : r.roomType.code}</td>
                       <td>{r.checkInDate} → {r.checkOutDate}</td>
@@ -725,7 +770,7 @@ export default function App() {
           {tab === 'reports' && (isAdminOrManager ? <ReportsTab notify={notify} /> : <MyShiftReport notify={notify} />)}
           {tab === 'inventory' && <InventoryTab userRole={user.role} notify={notify} />}
           {tab === 'setup' && <RoomRateSetupTab notify={notify} onChanged={loadAll} />}
-          {tab === 'staff' && <StaffAuditTab userRole={user.role} notify={notify} />}
+          {tab === 'staff' && <StaffAuditTab user={user} hrmLogin={hrmLogin} notify={notify} />}
           {tab === 'notifications' && <NotificationsTab reservations={reservations} notify={notify} />}
 
           {tab === 'maintenance' && (

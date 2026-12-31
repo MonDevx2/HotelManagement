@@ -67,6 +67,8 @@ public class RefundService {
         refund.setPayoutDetails(payoutDetails == null || payoutDetails.isBlank() ? null : payoutDetails.trim());
         refund.setRequestedBy(auditLogService.currentUserId());
         refund = refundRepo.save(refund);
+        res.touch();
+        reservationRepo.save(res);
         auditLogService.log("REQUEST_REFUND", "REFUND", refund.getRefundReference(),
                 "ขอคืนเงิน ฿" + rounded + " สำหรับ " + res.getConfirmationCode() + " เหตุผล: " + reason);
         return refund;
@@ -99,6 +101,10 @@ public class RefundService {
     @Transactional
     public Refund reject(Long refundId, String note) {
         Refund refund = decide(lockPending(refundId), Enums.RefundStatus.REJECTED, note);
+        reservationRepo.findByIdForUpdate(refund.getReservationId()).ifPresent(res -> {
+            res.touch();
+            reservationRepo.save(res);
+        });
         auditLogService.log("REJECT_REFUND", "REFUND", refund.getRefundReference(),
                 "ไม่อนุมัติคืนเงิน ฿" + refund.getAmount() + " เหตุผล: " + note);
         return refund;

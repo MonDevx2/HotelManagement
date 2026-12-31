@@ -3,6 +3,7 @@ package com.bfhotel.hotel.repository;
 import com.bfhotel.hotel.domain.Enums;
 import com.bfhotel.hotel.domain.Reservation;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -14,6 +15,9 @@ import java.util.Optional;
 
 public interface ReservationRepository extends JpaRepository<Reservation, Long> {
     Optional<Reservation> findByConfirmationCodeIgnoreCase(String code);
+
+    Optional<Reservation> findByPartnerReference(String partnerReference);
+    List<Reservation> findByPartnerReferenceIsNotNullAndUpdatedAtGreaterThanEqualOrderByUpdatedAtAsc(Instant since, Limit limit);
 
     /** Locks the booking, so concurrent payments and charges cannot overwrite each other's totals. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
