@@ -123,7 +123,7 @@ HotelManagement/
 
 **วิธีที่ 1: รันทั้งระบบด้วย Docker Compose**
 ```bash
-cp .env.example .env    # แล้วใส่ POSTGRES_PASSWORD, JWT_SECRET และ ADMIN_PASSWORD
+cp .env.example .env    # แล้วใส่ POSTGRES_PASSWORD, JWT_SECRET, ADMIN_PASSWORD และ PROMPTPAY_ID
 docker compose up --build
 ```
 ได้ PostgreSQL 16, API และเว็บลูกค้า พร้อมกัน ครั้งแรกระบบจะสร้างบัญชี `admin` ด้วยรหัสจาก `ADMIN_PASSWORD` และยังไม่มีข้อมูลห้อง ถ้าต้องการลองกับข้อมูลตัวอย่าง ให้ตั้ง `SEED_DEMO_DATA=true` ก่อนรันครั้งแรก
@@ -183,7 +183,7 @@ cd desktop && npm install && npm run tauri:dev
 | `HRM_API_URL` / `HRM_SERVICE_KEY` | *(ว่าง)* | ให้พนักงานเข้าแอป Front Desk ด้วยบัญชี BF-HRM ค่าที่สองต้องตรงกับ `BFHOTEL_SERVICE_KEY` ของ BF-HRM |
 | `PARTNER_API_KEY` | *(ว่าง)* | เปิดให้ BF-property ค้นหาและจองห้อง ต้องตรงกับ `BFHOTEL_API_KEY` ของ BF-property และยาวอย่างน้อย 32 ตัว |
 | `HOTEL_NAME`, `HOTEL_ADDRESS`, `HOTEL_PROVINCE`, `HOTEL_PHONE`, `HOTEL_LATITUDE`, `HOTEL_LONGITUDE`, `HOTEL_CHECK_IN_TIME`, `HOTEL_CHECK_OUT_TIME` | ข้อมูลโรงแรมตัวอย่าง | ข้อมูลโรงแรมที่แสดงใน BF-property |
-| `PROMPTPAY_ID` | `0811111111` | เบอร์หรือเลขบัตร PromptPay สำหรับสร้าง QR |
+| `PROMPTPAY_ID` | *(ต้องตั้งเอง)* | เบอร์หรือเลขบัตร PromptPay ของโรงแรม ลูกค้าจะโอนเงินเข้าเลขนี้ Docker Compose จะไม่เปิดถ้ายังไม่ได้ตั้ง ส่วนโหมดข้อมูลตัวอย่างใช้เลขสมมติ |
 | `LINE_CHANNEL_ACCESS_TOKEN` | *(ว่าง)* | Channel access token ของ LINE Official Account ต้องตั้งคู่กับ `LINE_TARGET_ID` ระบบจึงจะส่งแจ้งเตือนเข้า LINE |
 | `LINE_TARGET_ID` | *(ว่าง)* | user ID หรือ group ID ของพนักงานที่จะรับแจ้งเตือน |
 | `NOTIFICATION_WEBHOOK_URL` | *(ว่าง)* | ถ้าตั้งค่าไว้ ระบบจะส่ง JSON เข้า Webhook |

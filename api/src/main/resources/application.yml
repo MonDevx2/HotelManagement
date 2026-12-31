@@ -48,7 +48,7 @@ app:
     longitude: ${HOTEL_LONGITUDE:100.5697}
     check-in-time: ${HOTEL_CHECK_IN_TIME:14:00}
     check-out-time: ${HOTEL_CHECK_OUT_TIME:12:00}
-    promptpay-id: ${PROMPTPAY_ID:0811111111}
+    promptpay-id: ${PROMPTPAY_ID:}
   # Staff sign in with their BF-HRM account once this is set. The key is BFHOTEL_SERVICE_KEY of BF-HRM.
   hrm:
     url: ${HRM_API_URL:}
