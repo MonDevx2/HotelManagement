@@ -9,17 +9,17 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 @Service
 public class NotificationService {
     private final NotificationLogRepository notificationRepo;
+    private final String lineApiUrl;
     private final String lineToken;
+    private final String lineTargetId;
     private final String webhookUrl;
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(3))
@@ -27,10 +27,14 @@ public class NotificationService {
 
     public NotificationService(
             NotificationLogRepository notificationRepo,
+            @Value("${app.notifications.line-api-url:https://api.line.me/v2/bot/message/push}") String lineApiUrl,
             @Value("${app.notifications.line-token:}") String lineToken,
+            @Value("${app.notifications.line-target-id:}") String lineTargetId,
             @Value("${app.notifications.webhook-url:}") String webhookUrl) {
         this.notificationRepo = notificationRepo;
+        this.lineApiUrl = lineApiUrl;
         this.lineToken = lineToken;
+        this.lineTargetId = lineTargetId;
         this.webhookUrl = webhookUrl;
     }
 
@@ -89,14 +93,16 @@ public class NotificationService {
                                     String message, Long reservationId) {
         String status = "SIMULATED";
         try {
-            if (channel == Enums.NotificationChannel.LINE && lineToken != null && !lineToken.isBlank()) {
-                String form = "message=" + URLEncoder.encode(subject + "\n" + message, StandardCharsets.UTF_8);
+            if (channel == Enums.NotificationChannel.LINE && isSet(lineToken) && isSet(lineTargetId)) {
+                // LINE Messaging API push message (LINE Notify was shut down)
+                String payload = "{\"to\":\"" + escapeJson(lineTargetId) + "\",\"messages\":[{\"type\":\"text\",\"text\":\""
+                        + escapeJson(subject) + "\\n" + escapeJson(message) + "\"}]}";
                 HttpRequest req = HttpRequest.newBuilder()
-                        .uri(URI.create("https://notify-api.line.me/api/notify"))
+                        .uri(URI.create(lineApiUrl))
                         .timeout(Duration.ofSeconds(4))
                         .header("Authorization", "Bearer " + lineToken)
-                        .header("Content-Type", "application/x-www-form-urlencoded")
-                        .POST(HttpRequest.BodyPublishers.ofString(form))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(payload))
                         .build();
                 HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
                 status = (resp.statusCode() >= 200 && resp.statusCode() < 300) ? "SENT" : "FAILED";
@@ -116,6 +122,10 @@ public class NotificationService {
             status = "FAILED";
         }
         return notificationRepo.save(new NotificationLog(channel, recipient, subject, message, status, reservationId));
+    }
+
+    private static boolean isSet(String s) {
+        return s != null && !s.isBlank();
     }
 
     private String escapeJson(String s) {

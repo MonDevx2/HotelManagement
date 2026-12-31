@@ -72,7 +72,7 @@ HotelManagement/
 
 ### 3.6 Notifications (LINE / Email / SMS)
 - `NotificationService` บันทึกประวัติลง `notification_logs` และส่งออกจริงทันทีเมื่อกำหนด Environment Variables:
-  - `LINE_NOTIFY_TOKEN` — ส่งเข้า LINE Notify API
+  - `LINE_CHANNEL_ACCESS_TOKEN` และ `LINE_TARGET_ID` — ส่งเข้า LINE Messaging API (push message) ต้องตั้งทั้งคู่
   - `NOTIFICATION_WEBHOOK_URL` — ส่ง JSON Payload เข้า Webhook / LINE OA / Mail Relay
 
 ---
