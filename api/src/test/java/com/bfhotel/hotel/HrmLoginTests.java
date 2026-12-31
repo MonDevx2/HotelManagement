@@ -6,6 +6,8 @@ import com.bfhotel.hotel.repository.UserRepository;
 import com.bfhotel.hotel.service.HrmAccountService;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -143,6 +145,10 @@ class HrmLoginTests {
         accounts.sync();
         send(get("/api/v1/guests"), token, null).andExpect(status().isForbidden());
         send(get("/api/v1/rooms"), token, null).andExpect(status().isOk());
+
+        // an address that does not exist is not an ended session
+        mvc.perform(get("/error").with(r -> { r.setDispatcherType(DispatcherType.ERROR); return r; })
+                .requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404)).andExpect(status().isNotFound());
 
         // a new password in BF-HRM
         person("e-2", "BF102", "two@company.co", "HOUSEKEEPING", 2);

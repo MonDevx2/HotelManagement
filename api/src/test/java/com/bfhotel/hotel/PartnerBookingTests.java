@@ -121,6 +121,8 @@ class PartnerBookingTests {
         Instant before = Instant.now();
         String slip = "{\"amount\":%s,\"slipData\":\"%s\"}".formatted(b.get("depositDue").asText(), SLIP);
         send(post(url + "/slips"), slip).andExpect(status().isOk()).andExpect(jsonPath("$.payments[0].status").value("PENDING"));
+        send(get(API + "/reservations").param("updatedSince", before.toString()), null)
+                .andExpect(jsonPath("$[0].payments[0].status").value("PENDING"));
 
         String front = staff("frontdesk", "front123");
         long booking = reservations.findByConfirmationCodeIgnoreCase(b.get("confirmationCode").asText()).orElseThrow().getId();

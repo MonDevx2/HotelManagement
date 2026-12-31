@@ -1,5 +1,6 @@
 package com.bfhotel.hotel.security;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -53,6 +54,8 @@ public class SecurityConfig {
             .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                // The page for an error comes in without a sign-in: refusing it would report every 404 as an ended session
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers("/api/v1/health", "/api/v1/auth/login",
                         "/api/v1/auth/methods", "/api/v1/auth/hrm").permitAll()
                 .requestMatchers(HttpMethod.GET,

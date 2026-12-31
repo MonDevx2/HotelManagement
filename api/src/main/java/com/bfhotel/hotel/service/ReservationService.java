@@ -581,6 +581,8 @@ public class ReservationService {
         p.setSlipData(slipData);
         p.setNote(note != null && !note.isBlank() ? note : "แนบสลิปออนไลน์จากเว็บไซต์");
         p = paymentRepo.save(p);
+        res.touch();
+        reservationRepo.save(res);
 
         auditLogService.log("SUBMIT_SLIP", "PAYMENT", p.getPaymentReference(),
                 "ลูกค้าแนบสลิป ฿" + p.getAmount() + " สำหรับ " + res.getConfirmationCode());

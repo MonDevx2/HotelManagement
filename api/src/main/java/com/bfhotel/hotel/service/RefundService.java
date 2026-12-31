@@ -67,6 +67,8 @@ public class RefundService {
         refund.setPayoutDetails(payoutDetails == null || payoutDetails.isBlank() ? null : payoutDetails.trim());
         refund.setRequestedBy(auditLogService.currentUserId());
         refund = refundRepo.save(refund);
+        res.touch();
+        reservationRepo.save(res);
         auditLogService.log("REQUEST_REFUND", "REFUND", refund.getRefundReference(),
                 "ขอคืนเงิน ฿" + rounded + " สำหรับ " + res.getConfirmationCode() + " เหตุผล: " + reason);
         return refund;
